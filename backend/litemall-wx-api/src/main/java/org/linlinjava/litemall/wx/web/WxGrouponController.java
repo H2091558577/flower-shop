@@ -9,6 +9,7 @@ import org.linlinjava.litemall.core.validator.Order;
 import org.linlinjava.litemall.core.validator.Sort;
 import org.linlinjava.litemall.db.domain.*;
 import org.linlinjava.litemall.db.service.*;
+import org.linlinjava.litemall.db.util.GrouponConstant;
 import org.linlinjava.litemall.db.util.OrderUtil;
 import org.linlinjava.litemall.wx.annotation.LoginUser;
 import org.linlinjava.litemall.wx.service.WxGrouponRuleService;
@@ -21,6 +22,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.validation.constraints.NotNull;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -72,6 +75,72 @@ public class WxGrouponController {
                        @Order @RequestParam(defaultValue = "desc") String order) {
         List<GrouponRuleVo> grouponRuleVoList = wxGrouponRuleService.queryList(page, limit, sort, order);
         return ResponseUtil.okList(grouponRuleVoList);
+    }
+
+    /**
+     * 正在拼团的团（其他人发起、还没满员、未过期的团）
+     * <p>
+     * 小程序「拼团专区」用它展示“看不到他人拼团”的问题：
+     * 返回团购活动 ID、商品、还差几人、团购价等，用户可直接点「去参团」。
+     *
+     * @param page  分页页数
+     * @param limit 分页大小
+     * @return 正在拼团的团列表
+     */
+    @GetMapping("ongoing")
+    public Object ongoing(@RequestParam(defaultValue = "1") Integer page,
+                          @RequestParam(defaultValue = "10") Integer limit) {
+        List<LitemallGroupon> groupons = grouponService.queryOngoing(page, limit);
+        List<Map<String, Object>> voList = new ArrayList<>(groupons.size());
+
+        for (LitemallGroupon groupon : groupons) {
+            LitemallGrouponRules rules = rulesService.findById(groupon.getRulesId());
+            if (rules == null) {
+                continue;
+            }
+            // 规则过期 / 下线的不展示
+            if (rules.getExpireTime() != null && rules.getExpireTime().isBefore(LocalDateTime.now())) {
+                continue;
+            }
+            if (rules.getStatus() != null && !rules.getStatus().equals(GrouponConstant.RULE_STATUS_ON)) {
+                continue;
+            }
+            LitemallGoods goods = goodsService.findById(rules.getGoodsId());
+            if (goods == null) {
+                continue;
+            }
+
+            int joinerCount = grouponService.countGroupon(groupon.getId()) + 1;
+            if (rules.getDiscountMember() != null && joinerCount >= rules.getDiscountMember()) {
+                continue;
+            }
+
+            LitemallUser creator = userService.findById(groupon.getCreatorUserId());
+
+            Map<String, Object> vo = new HashMap<>();
+            vo.put("id", groupon.getId());
+            vo.put("rulesId", groupon.getRulesId());
+            // 结算页需要展示「还差几人成团 / 距结束多久」，一并给出规则ID与商品原价
+            vo.put("goodsId", goods.getId());
+            vo.put("goodsName", goods.getName());
+            vo.put("brief", goods.getBrief());
+            vo.put("picUrl", goods.getPicUrl());
+            vo.put("retailPrice", goods.getRetailPrice());
+            vo.put("grouponPrice", goods.getRetailPrice().subtract(rules.getDiscount()));
+            vo.put("discount", rules.getDiscount());
+            vo.put("discountMember", rules.getDiscountMember());
+            vo.put("joinerCount", joinerCount);
+            vo.put("remainCount", rules.getDiscountMember() - joinerCount);
+            vo.put("creatorUserId", groupon.getCreatorUserId());
+            vo.put("creator", creator == null ? "" : creator.getNickname());
+            vo.put("creatorAvatar", creator == null ? "" : creator.getAvatar());
+            vo.put("expireTime", rules.getExpireTime());
+            vo.put("addTime", groupon.getAddTime());
+            vo.put("shareUrl", groupon.getShareUrl());
+            voList.add(vo);
+        }
+
+        return ResponseUtil.okList(voList, groupons);
     }
 
     /**
@@ -148,6 +217,7 @@ public class WxGrouponController {
 
         UserVo creator = userService.findUserVoById(groupon.getCreatorUserId());
         List<UserVo> joiners = new ArrayList<>();
+        // 团长本人先入列，再追加参团记录，保证 joiners[0] 永远是团长。
         joiners.add(creator);
         int linkGrouponId;
         // 这是一个团购发起记录
@@ -168,6 +238,10 @@ public class WxGrouponController {
         result.put("linkGrouponId", linkGrouponId);
         result.put("creator", creator);
         result.put("joiners", joiners);
+        // joinerCount：这个团现在一共几人（含团长）。
+        // queryJoinRecord 只返回 groupon_id = 团ID 的参团记录，不含发起记录本身，
+        // 所以这里在 creator 已入列的基础上直接取列表长度，避免前端自己猜。
+        result.put("joinerCount", joiners.size());
         result.put("groupon", groupon);
         result.put("rules", rules);
         return ResponseUtil.ok(result);
@@ -232,25 +306,40 @@ public class WxGrouponController {
             order = orderService.findById(userId, groupon.getOrderId());
             rules = rulesService.findById(groupon.getRulesId());
             creator = userService.findById(groupon.getCreatorUserId());
+            // 订单 / 规则被删掉的历史脏数据直接跳过，避免整页 500
+            if (order == null || rules == null) {
+                continue;
+            }
 
             Map<String, Object> grouponVo = new HashMap<>();
             //填充团购信息
             grouponVo.put("id", groupon.getId());
             grouponVo.put("groupon", groupon);
             grouponVo.put("rules", rules);
-            grouponVo.put("creator", creator.getNickname());
+            grouponVo.put("creator", creator == null ? "" : creator.getNickname());
+            // 网页版「我的拼团」要显示商品名、成团进度与剩余时间，这里一并给出
+            LitemallGoods grouponGoods = goodsService.findById(rules.getGoodsId());
+            grouponVo.put("goodsId", rules.getGoodsId());
+            grouponVo.put("goodsName", grouponGoods == null ? rules.getGoodsName() : grouponGoods.getName());
+            grouponVo.put("picUrl", grouponGoods == null ? rules.getPicUrl() : grouponGoods.getPicUrl());
+            grouponVo.put("expireTime", rules.getExpireTime());
+            grouponVo.put("grouponStatus", groupon.getStatus());
 
             int linkGrouponId;
             // 这是一个团购发起记录
             if (groupon.getGrouponId() == 0) {
                 linkGrouponId = groupon.getId();
-                grouponVo.put("isCreator", creator.getId() == userId);
+                // Integer 必须用 equals 比较，== 在 id>127 时会判错
+                grouponVo.put("isCreator", creator != null && creator.getId().equals(userId));
             } else {
                 linkGrouponId = groupon.getGrouponId();
                 grouponVo.put("isCreator", false);
             }
-            int joinerCount = grouponService.countGroupon(linkGrouponId);
-            grouponVo.put("joinerCount", joinerCount + 1);
+            int joinerCount = grouponService.countGroupon(linkGrouponId) + 1;
+            Integer need = rules.getDiscountMember();
+            // 退款作废的席位不再计入，这里把人数封顶在成团人数，避免出现「4人团已凑5人」
+            grouponVo.put("joinerCount", need == null || need <= 0 ? joinerCount : Math.min(joinerCount, need));
+            grouponVo.put("needCount", need);
 
             //填充订单信息
             grouponVo.put("orderId", order.getId());

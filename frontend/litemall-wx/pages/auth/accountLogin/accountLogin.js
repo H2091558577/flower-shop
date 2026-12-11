@@ -8,7 +8,8 @@ Page({
     username: '',
     password: '',
     code: '',
-    loginErrorCount: 0
+    loginErrorCount: 0,
+    showPassword: false
   },
   onLoad: function(options) {
     // 页面初始化 options为页面跳转所带来的参数
@@ -113,5 +114,10 @@ Page({
         });
         break;
     }
+  },
+  togglePassword: function() {
+    this.setData({
+      showPassword: !this.data.showPassword
+    });
   }
 })

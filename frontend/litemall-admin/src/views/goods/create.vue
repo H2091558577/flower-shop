@@ -11,9 +11,8 @@
           <el-input v-model="goods.name" />
         </el-form-item>
         <el-form-item :label="$t('goods_edit.form.counter_price')" prop="counterPrice">
-          <el-input v-model="goods.counterPrice" placeholder="0.00">
-            <template slot="append">元</template>
-          </el-input>
+          <!-- 专柜价格只允许数字，不能为负数 -->
+          <el-input-number v-model="goods.counterPrice" :min="0" :max="999999" :precision="2" :step="1" :controls="false" placeholder="0.00" style="width: 100%" />
         </el-form-item>
         <el-form-item :label="$t('goods_edit.form.is_new')" prop="isNew">
           <el-radio-group v-model="goods.isNew">
@@ -156,7 +155,8 @@
           style="width: 400px; margin-left:50px;"
         >
           <el-form-item :label="$t('goods_edit.form.specification_name')" prop="specification">
-            <el-input v-model="specForm.specification" />
+            <!-- 规格名锁死为「规格」，不允许修改 -->
+            <el-input v-model="specForm.specification" disabled />
           </el-form-item>
           <el-form-item :label="$t('goods_edit.form.specification_value')" prop="value">
             <el-input v-model="specForm.value" />
@@ -210,6 +210,7 @@
         <el-form
           ref="productForm"
           :model="productForm"
+          :rules="productRules"
           status-icon
           label-position="left"
           label-width="100px"
@@ -221,10 +222,12 @@
             </el-tag>
           </el-form-item>
           <el-form-item :label="$t('goods_edit.form.product_price')" prop="price">
-            <el-input v-model="productForm.price" />
+            <!-- 价格只允许数字 -->
+            <el-input-number v-model="productForm.price" :min="0" :max="999999" :precision="2" :step="1" :controls="false" style="width: 100%" />
           </el-form-item>
           <el-form-item :label="$t('goods_edit.form.product_number')" prop="number">
-            <el-input v-model="productForm.number" />
+            <!-- 库存数量只允许非负整数 -->
+            <el-input-number v-model="productForm.number" :min="0" :max="999999" :precision="0" :step="1" style="width: 100%" />
           </el-form-item>
           <el-form-item :label="$t('goods_edit.form.product_url')" prop="url">
             <el-upload
@@ -357,18 +360,68 @@ export default {
       brandList: [],
       goods: { picUrl: '', gallery: [], isHot: false, isNew: true, isOnSale: true },
       specVisiable: false,
-      specForm: { specification: '', value: '', picUrl: '' },
+      specForm: { specification: '规格', value: '', picUrl: '' },
       multipleSpec: false,
       specifications: [{ specification: '规格', value: '标准', picUrl: '' }],
       productVisiable: false,
       productForm: { id: 0, specifications: [], price: 0.00, number: 0, url: '' },
       products: [{ id: 0, specifications: ['标准'], price: 0.00, number: 0, url: '' }],
+      /* 货品（规格）校验：价格与库存必须是数字，库存必须是非负整数 */
+      productRules: {
+        price: [
+          { required: true, message: '请输入价格', trigger: 'blur' },
+          {
+            validator: (rule, value, callback) => {
+              if (value === '' || value === null || value === undefined || isNaN(Number(value))) {
+                callback(new Error('价格必须是数字'))
+              } else if (Number(value) < 0) {
+                callback(new Error('价格不能为负数'))
+              } else {
+                callback()
+              }
+            },
+            trigger: 'blur'
+          }
+        ],
+        number: [
+          { required: true, message: '请输入库存数量', trigger: 'blur' },
+          {
+            validator: (rule, value, callback) => {
+              if (value === '' || value === null || value === undefined || isNaN(Number(value))) {
+                callback(new Error('库存数量必须是数字'))
+              } else if (Number(value) < 0) {
+                callback(new Error('库存数量不能为负数'))
+              } else if (Math.floor(Number(value)) !== Number(value)) {
+                callback(new Error('库存数量必须是整数'))
+              } else {
+                callback()
+              }
+            },
+            trigger: 'blur'
+          }
+        ]
+      },
       attributeVisiable: false,
       attributeForm: { attribute: '', value: '' },
       attributes: [],
       rules: {
         goodsSn: [{ required: true, message: '商品编号不能为空', trigger: 'blur' }],
-        name: [{ required: true, message: '商品名称不能为空', trigger: 'blur' }]
+        name: [{ required: true, message: '商品名称不能为空', trigger: 'blur' }],
+        counterPrice: [
+          { required: true, message: '请输入专柜价格', trigger: 'blur' },
+          {
+            validator: (rule, value, callback) => {
+              if (value === '' || value === null || value === undefined || isNaN(Number(value))) {
+                callback(new Error('专柜价格必须是数字'))
+              } else if (Number(value) < 0) {
+                callback(new Error('专柜价格不能为负数'))
+              } else {
+                callback()
+              }
+            },
+            trigger: 'blur'
+          }
+        ]
       },
       editorInit: {
         language: 'zh_CN',
@@ -498,10 +551,13 @@ export default {
       this.specForm.picUrl = response.data.url
     },
     handleSpecificationShow() {
-      this.specForm = { specification: '', value: '', picUrl: '' }
+      // 规格名锁死为「规格」，这里只重置规格值与图片
+      this.specForm = { specification: '规格', value: '', picUrl: '' }
       this.specVisiable = true
     },
     handleSpecificationAdd() {
+      // 规格名锁死为「规格」，防止编辑后提交时丢失
+      this.specForm.specification = '规格'
       var index = this.specifications.length - 1
       for (var i = 0; i < this.specifications.length; i++) {
         const v = this.specifications[i]
@@ -603,14 +659,22 @@ export default {
       this.productForm.url = response.data.url
     },
     handleProductEdit() {
-      for (var i = 0; i < this.products.length; i++) {
-        const v = this.products[i]
-        if (v.id === this.productForm.id) {
-          this.products.splice(i, 1, this.productForm)
-          break
+      this.$refs['productForm'].validate(valid => {
+        if (!valid) {
+          return false
         }
-      }
-      this.productVisiable = false
+        // 库存必须是非负整数（el-input-number 已经限制，这里再兜一次底）
+        this.productForm.number = Math.max(0, Math.floor(Number(this.productForm.number) || 0))
+        this.productForm.price = Number(this.productForm.price) || 0
+        for (var i = 0; i < this.products.length; i++) {
+          const v = this.products[i]
+          if (v.id === this.productForm.id) {
+            this.products.splice(i, 1, this.productForm)
+            break
+          }
+        }
+        this.productVisiable = false
+      })
     },
     handleAttributeShow() {
       this.attributeForm = {}

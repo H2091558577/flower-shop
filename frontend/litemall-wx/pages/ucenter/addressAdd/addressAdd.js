@@ -311,6 +311,12 @@ Page({
       return false;
     }
 
+    // 手机号位数不对时要给出提示（以前只判断了非空，位数不对会直接交给后端，
+    // 后端只能返回"参数不对"，用户看不懂）
+    if (!check.isValidPhone(address.tel)) {
+      util.showErrorToast('手机号格式不对，请填 11 位手机号');
+      return false;
+    }
 
     if (address.areaCode == 0) {
       util.showErrorToast('请输入省市区');
@@ -335,23 +341,37 @@ Page({
       isDefault: address.isDefault
     }, 'POST').then(function(res) {
       if (res.errno === 0) {
-        //返回之前，先取出上一页对象，并设置addressId
-        var pages = getCurrentPages();
-        var prevPage = pages[pages.length - 2];
-        console.log(prevPage);
-        if (prevPage.route == "pages/checkout/checkout") {
-          prevPage.setData({
-            addressId: res.data
-          })
+        let newAddressId = res.data;
+        // 记住刚保存的地址，结算页回到前台时就能直接用它
+        try {
+          wx.setStorageSync('addressId', newAddressId);
+        } catch (e) {
 
-          try {
-            wx.setStorageSync('addressId', res.data);
-          } catch (e) {
-
-          }
-          console.log("set address");
         }
-        wx.navigateBack();
+
+        // 返回之前，先取出上一页对象，并设置 addressId
+        var pages = getCurrentPages();
+        var prevPage = pages[pages.length - 2];   // 地址列表
+        var prevPrevPage = pages[pages.length - 3]; // 可能是结算页
+        if (prevPage && prevPage.route == "pages/checkout/checkout") {
+          // 结算页 -> 新增地址
+          prevPage.setData({
+            addressId: newAddressId
+          })
+          wx.navigateBack();
+        } else if (prevPrevPage && prevPrevPage.route == "pages/checkout/checkout") {
+          // 结算页 -> 地址列表 -> 新增地址：退两层直接回到结算页
+          prevPrevPage.setData({
+            addressId: newAddressId
+          })
+          wx.navigateBack({
+            delta: 2
+          });
+        } else {
+          wx.navigateBack();
+        }
+      } else {
+        util.showErrorToast(res.errmsg || '地址保存失败');
       }
     });
 

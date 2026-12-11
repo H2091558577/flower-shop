@@ -50,14 +50,23 @@
         <template slot-scope="scope">{{ scope.row.total != 0 ? scope.row.total : $t('promotion_coupon.text.unlimited') }}</template>
       </el-table-column>
 
-      <el-table-column align="center" :label="$t('promotion_coupon.table.status')" prop="status">
-        <template slot-scope="scope">{{ scope.row.status | formatStatus }}</template>
+      <!-- 已领取数量：方便判断优惠券是否领完 -->
+      <el-table-column align="center" label="已领取">
+        <template slot-scope="scope">{{ takenMap[scope.row.id] === undefined ? '-' : takenMap[scope.row.id] }}</template>
       </el-table-column>
 
-      <el-table-column align="center" :label="$t('promotion_coupon.table.actions')" width="300" class-name="small-padding fixed-width">
+      <el-table-column align="center" :label="$t('promotion_coupon.table.status')" prop="status">
+        <template slot-scope="scope">
+          <el-tag :type="statusTagType(scope.row)">{{ displayStatus(scope.row) }}</el-tag>
+        </template>
+      </el-table-column>
+
+      <el-table-column align="center" :label="$t('promotion_coupon.table.actions')" width="320" class-name="small-padding fixed-width">
         <template slot-scope="scope">
           <el-button v-permission="['GET /admin/coupon/read']" type="primary" size="mini" @click="handleDetail(scope.row)">{{ $t('app.button.detail') }}</el-button>
           <el-button v-permission="['POST /admin/coupon/update']" type="info" size="mini" @click="handleUpdate(scope.row)">{{ $t('app.button.edit') }}</el-button>
+          <el-button v-if="scope.row.status !== 2" v-permission="['POST /admin/coupon/update']" type="warning" size="mini" @click="handleOffline(scope.row)">下架</el-button>
+          <el-button v-else v-permission="['POST /admin/coupon/update']" type="success" size="mini" @click="handleOnline(scope.row)">上架</el-button>
           <el-button v-permission="['POST /admin/coupon/delete']" type="danger" size="mini" @click="handleDelete(scope.row)">{{ $t('app.button.delete') }}</el-button>
         </template>
       </el-table-column>
@@ -78,19 +87,16 @@
           <el-input v-model="dataForm.tag" />
         </el-form-item>
         <el-form-item :label="$t('promotion_coupon.form.min')" prop="min">
-          <el-input v-model="dataForm.min">
-            <template slot="append">元</template>
-          </el-input>
+          <!-- 最低消费不能为负数 -->
+          <el-input-number v-model="dataForm.min" :min="0" :max="999999" :precision="2" :controls="false" placeholder="0.00" style="width: 100%" />
         </el-form-item>
         <el-form-item :label="$t('promotion_coupon.form.discount')" prop="discount">
-          <el-input v-model="dataForm.discount">
-            <template slot="append">元</template>
-          </el-input>
+          <!-- 满减金额不能为负数 -->
+          <el-input-number v-model="dataForm.discount" :min="0" :max="999999" :precision="2" :controls="false" placeholder="0.00" style="width: 100%" />
         </el-form-item>
         <el-form-item :label="$t('promotion_coupon.form.limit')" prop="limit">
-          <el-input v-model="dataForm.limit">
-            <template slot="append">{{ $t('promotion_coupon.text.units') }}</template>
-          </el-input>
+          <!-- 每人限领不能为负数，0 表示不限 -->
+          <el-input-number v-model="dataForm.limit" :min="0" :max="999999" :precision="0" :controls="false" style="width: 100%" />
         </el-form-item>
         <el-form-item :label="$t('promotion_coupon.form.type')" prop="type">
           <el-select v-model="dataForm.type">
@@ -103,9 +109,8 @@
           </el-select>
         </el-form-item>
         <el-form-item :label="$t('promotion_coupon.form.total')" prop="total">
-          <el-input v-model="dataForm.total">
-            <template slot="append">{{ $t('promotion_coupon.text.units') }}</template>
-          </el-input>
+          <!-- 优惠券数量不能为负数，0 表示不限 -->
+          <el-input-number v-model="dataForm.total" :min="0" :max="999999" :precision="0" :controls="false" style="width: 100%" />
         </el-form-item>
         <el-form-item :label="$t('promotion_coupon.form.time_type')">
           <el-radio-group v-model="dataForm.timeType">
@@ -114,9 +119,8 @@
           </el-radio-group>
         </el-form-item>
         <el-form-item v-show="dataForm.timeType === 0">
-          <el-input v-model="dataForm.days">
-            <template slot="append">{{ $t('promotion_coupon.text.days') }}</template>
-          </el-input>
+          <!-- 有效天数不能为负数 -->
+          <el-input-number v-model="dataForm.days" :min="0" :max="3650" :precision="0" :controls="false" style="width: 100%" />
         </el-form-item>
         <el-form-item v-show="dataForm.timeType === 1">
           <el-col :span="11">
@@ -244,7 +248,7 @@
 </style>
 
 <script>
-import { listCoupon, createCoupon, updateCoupon, deleteCoupon } from '@/api/coupon'
+import { listCoupon, createCoupon, updateCoupon, deleteCoupon, listCouponUser } from '@/api/coupon'
 import { listCategory } from '@/api/category.js'
 import { listGoods } from '@/api/goods.js'
 import Pagination from '@/components/Pagination' // Secondary package based on el-pagination
@@ -257,10 +261,6 @@ const defaultTypeOptions = [
   {
     label: '注册赠券',
     value: 1
-  },
-  {
-    label: '兑换码',
-    value: 2
   }
 ]
 
@@ -268,10 +268,6 @@ const defaultStatusOptions = [
   {
     label: '正常',
     value: 0
-  },
-  {
-    label: '已过期',
-    value: 1
   },
   {
     label: '已下架',
@@ -289,7 +285,8 @@ export default {
           return defaultTypeOptions[i].label
         }
       }
-      return ''
+      // 兑换码类型（2）已从管理界面移除，历史数据统一显示为通用领券
+      return '通用领券'
     },
     formatGoodsType(goodsType) {
       if (goodsType === 0) {
@@ -298,15 +295,6 @@ export default {
         return '指定分类'
       } else {
         return '指定商品'
-      }
-    },
-    formatStatus(status) {
-      if (status === 0) {
-        return '正常'
-      } else if (status === 1) {
-        return '已过期'
-      } else {
-        return '已下架'
       }
     }
   },
@@ -317,6 +305,8 @@ export default {
       list: [],
       total: 0,
       listLoading: true,
+      /* 优惠券ID -> 已领取数量（后端列表接口返回 takenMap） */
+      takenMap: {},
       listQuery: {
         page: 1,
         limit: 20,
@@ -370,6 +360,50 @@ export default {
     this.getGoodsList()
   },
   methods: {
+    /* 列表状态展示：不再显示「已过期」；发行量领完时显示「优惠已领完」 */
+    displayStatus(row) {
+      if (row.status === 2) {
+        return '已下架'
+      }
+      const taken = this.takenMap[row.id]
+      if (row.total > 0 && taken !== undefined && taken >= row.total) {
+        return '优惠已领完'
+      }
+      return '正常'
+    },
+    statusTagType(row) {
+      const text = this.displayStatus(row)
+      if (text === '正常') {
+        return 'success'
+      } else if (text === '优惠已领完') {
+        return 'warning'
+      }
+      return 'info'
+    },
+    /* 读取每个优惠券的已领取数量：优先用后端返回的 takenMap，没有则逐个查询兜底 */
+    fetchTaken(takenMap) {
+      if (takenMap) {
+        this.takenMap = takenMap
+        return
+      }
+      this.takenMap = {}
+      const ids = this.list.map(item => item.id)
+      if (ids.length === 0) {
+        return
+      }
+      Promise.all(ids.map(id => listCouponUser({ couponId: id, page: 1, limit: 1 })
+        .then(response => ({ id, total: response.data.data.total }))
+        .catch(() => null)))
+        .then(results => {
+          const map = {}
+          results.forEach(r => {
+            if (r !== null) {
+              map[r.id] = r.total
+            }
+          })
+          this.takenMap = map
+        })
+    },
     getList() {
       this.listLoading = true
       listCoupon(this.listQuery)
@@ -377,10 +411,12 @@ export default {
           this.list = response.data.data.list
           this.total = response.data.data.total
           this.listLoading = false
+          this.fetchTaken(response.data.data.takenMap)
         })
         .catch(() => {
           this.list = []
           this.total = 0
+          this.takenMap = {}
           this.listLoading = false
         })
     },
@@ -421,6 +457,12 @@ export default {
     createData() {
       this.$refs['dataForm'].validate(valid => {
         if (valid) {
+          // 数值字段兜底：不允许负数
+          this.dataForm.min = Math.max(0, Number(this.dataForm.min) || 0)
+          this.dataForm.discount = Math.max(0, Number(this.dataForm.discount) || 0)
+          this.dataForm.limit = Math.max(0, Math.floor(Number(this.dataForm.limit) || 0))
+          this.dataForm.total = Math.max(0, Math.floor(Number(this.dataForm.total) || 0))
+          this.dataForm.days = Math.max(0, Math.floor(Number(this.dataForm.days) || 0))
           if (this.dataForm.goodsType === 1) {
             this.dataForm.goodsValue = this.couponCategoryList.map(item => (item.goodsCategoryId))
           }
@@ -447,6 +489,10 @@ export default {
     },
     handleUpdate(row) {
       this.dataForm = Object.assign({}, row)
+      // 兑换码类型已从管理界面移除，编辑时统一按通用领券处理
+      if (this.dataForm.type === 2) {
+        this.dataForm.type = 0
+      }
       if (this.dataForm.goodsType === 1) {
         this.couponCategoryList = []
         for (let i = 0, len = row.goodsValue.length; i < len; i++) {
@@ -473,6 +519,12 @@ export default {
     updateData() {
       this.$refs['dataForm'].validate(valid => {
         if (valid) {
+          // 数值字段兜底：不允许负数
+          this.dataForm.min = Math.max(0, Number(this.dataForm.min) || 0)
+          this.dataForm.discount = Math.max(0, Number(this.dataForm.discount) || 0)
+          this.dataForm.limit = Math.max(0, Math.floor(Number(this.dataForm.limit) || 0))
+          this.dataForm.total = Math.max(0, Math.floor(Number(this.dataForm.total) || 0))
+          this.dataForm.days = Math.max(0, Math.floor(Number(this.dataForm.days) || 0))
           if (this.dataForm.goodsType === 1) {
             this.dataForm.goodsValue = this.couponCategoryList.map(item => (item.goodsCategoryId))
           }
@@ -521,6 +573,43 @@ export default {
     },
     handleDetail(row) {
       this.$router.push({ path: '/promotion/couponDetail', query: { id: row.id }})
+    },
+    /* 下架：客户端不再展示、不可领取 */
+    handleOffline(row) {
+      this.$confirm('确定下架优惠券「' + row.name + '」吗？下架后客户端将无法领取。', '提示', {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning',
+        center: true
+      }).then(() => {
+        updateCoupon(Object.assign({}, row, { status: 2 })).then(() => {
+          this.$notify.success({
+            title: '成功',
+            message: '优惠券已下架'
+          })
+          this.getList()
+        }).catch(response => {
+          this.$notify.error({
+            title: '失败',
+            message: response.data.errmsg
+          })
+        })
+      }).catch(() => {})
+    },
+    /* 上架：恢复为正常状态 */
+    handleOnline(row) {
+      updateCoupon(Object.assign({}, row, { status: 0 })).then(() => {
+        this.$notify.success({
+          title: '成功',
+          message: '优惠券已上架'
+        })
+        this.getList()
+      }).catch(response => {
+        this.$notify.error({
+          title: '失败',
+          message: response.data.errmsg
+        })
+      })
     },
     handleDownload() {
       this.downloadLoading = true

@@ -3,12 +3,14 @@ package org.linlinjava.litemall.wx.web;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.linlinjava.litemall.core.util.JacksonUtil;
 import org.linlinjava.litemall.core.util.ResponseUtil;
 import org.linlinjava.litemall.core.validator.Order;
 import org.linlinjava.litemall.core.validator.Sort;
 import org.linlinjava.litemall.db.domain.*;
 import org.linlinjava.litemall.db.service.*;
 import org.linlinjava.litemall.db.util.AftersaleConstant;
+import org.linlinjava.litemall.db.util.OrderHandleOption;
 import org.linlinjava.litemall.db.util.OrderUtil;
 import org.linlinjava.litemall.wx.annotation.LoginUser;
 import org.linlinjava.litemall.wx.util.WxResponseCode;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.validation.constraints.NotNull;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -56,7 +59,10 @@ public class WxAftersaleController {
      */
     @GetMapping("list")
     public Object list(@LoginUser Integer userId,
-                       @RequestParam Short status,
+                       /* 不能写 @RequestParam：那样 status 会变成必填参数，
+                          前端查「全部售后」时不传（或传空）会直接被类型转换拒绝，
+                          返回 errno 402 参数值不对。这里与 /wx/coupon/mylist 保持一致。 */
+                       Short status,
                        @RequestParam(defaultValue = "1") Integer page,
                        @RequestParam(defaultValue = "10") Integer limit,
                        @Sort @RequestParam(defaultValue = "add_time") String sort,
@@ -67,6 +73,18 @@ public class WxAftersaleController {
 
         List<LitemallAftersale> aftersaleList = aftersaleService.queryList(userId, status, page, limit, sort, order);
 
+        // 批量取回关联订单：列表要显示订单号与订单状态，原来只返回售后记录本身
+        List<Integer> orderIds = new ArrayList<>(aftersaleList.size());
+        for (LitemallAftersale aftersale : aftersaleList) {
+            if (aftersale.getOrderId() != null) {
+                orderIds.add(aftersale.getOrderId());
+            }
+        }
+        Map<Integer, LitemallOrder> orderMap = new HashMap<>();
+        for (LitemallOrder related : orderService.queryByIds(userId, orderIds)) {
+            orderMap.put(related.getId(), related);
+        }
+
         List<Map<String, Object>> aftersaleVoList = new ArrayList<>(aftersaleList.size());
         for (LitemallAftersale aftersale : aftersaleList) {
             List<LitemallOrderGoods> orderGoodsList = orderGoodsService.queryByOid(aftersale.getOrderId());
@@ -74,6 +92,11 @@ public class WxAftersaleController {
             Map<String, Object> aftersaleVo = new HashMap<>();
             aftersaleVo.put("aftersale", aftersale);
             aftersaleVo.put("goodsList", orderGoodsList);
+            /* 局部变量不能叫 order —— 方法参数里已经有一个 String order（排序方式） */
+            LitemallOrder related = orderMap.get(aftersale.getOrderId());
+            aftersaleVo.put("orderSn", related == null ? "" : related.getOrderSn());
+            aftersaleVo.put("orderStatusText", related == null ? "" : OrderUtil.orderStatusText(related));
+            aftersaleVo.put("actualPrice", related == null ? BigDecimal.ZERO : related.getActualPrice());
 
             aftersaleVoList.add(aftersaleVo);
         }
@@ -204,6 +227,55 @@ public class WxAftersaleController {
         // 订单的aftersale_status和售后记录的status是一致的。
         orderService.updateAftersaleStatus(orderId, AftersaleConstant.STATUS_CANCEL);
         return ResponseUtil.ok();
+    }
+
+    /**
+     * 申请退款（待发货订单）
+     *
+     * <p>已付款但尚未发货的订单，用户可以直接申请整单退款，无需走售后流程；
+     * 状态与订单管理里的「退款申请」保持一致（order_status = 202 退款中），
+     * 由管理员在后台完成实际打款后变为「已退款」。
+     *
+     * @param userId 用户ID
+     * @param body   { orderId: xxx, reason: xxx }
+     * @return 操作结果
+     */
+    @PostMapping("refund")
+    public Object refund(@LoginUser Integer userId, @RequestBody String body) {
+        if (userId == null) {
+            return ResponseUtil.unlogin();
+        }
+        Integer orderId = JacksonUtil.parseInteger(body, "orderId");
+        if (orderId == null) {
+            return ResponseUtil.badArgument();
+        }
+        LitemallOrder order = orderService.findById(userId, orderId);
+        if (order == null) {
+            return ResponseUtil.badArgumentValue();
+        }
+
+        OrderHandleOption handleOption = OrderUtil.build(order);
+        if (!handleOption.isRefund()) {
+            return ResponseUtil.fail(WxResponseCode.AFTERSALE_UNALLOWED, "当前订单不能申请退款");
+        }
+
+        String reason = JacksonUtil.parseString(body, "reason");
+        BigDecimal amount = order.getActualPrice();
+
+        // 与 /wx/order/refund 一致：置为退款中并记录申请信息（演示环境模拟退款）
+        order.setOrderStatus(OrderUtil.STATUS_REFUND);
+        order.setRefundAmount(amount);
+        order.setRefundType("SIMULATE");
+        order.setRefundContent(StringUtils.isEmpty(reason) ? "用户申请退款" : reason);
+        order.setRefundTime(LocalDateTime.now());
+        if (orderService.updateWithOptimisticLocker(order) == 0) {
+            return ResponseUtil.updatedDateExpired();
+        }
+
+        Map<String, Object> data = new HashMap<>();
+        data.put("orderId", orderId);
+        data.put("refundAmount", amount);
+        return ResponseUtil.ok(data);
     }
 
     private Object validate(LitemallAftersale aftersale) {

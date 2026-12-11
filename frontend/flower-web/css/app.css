@@ -19,6 +19,10 @@
 
 * { box-sizing: border-box; }
 
+/* 带 hidden 属性的元素一律不显示：
+   .region-select / .form-row 这类 display:grid 的样式会盖掉浏览器默认的 [hidden] 规则 */
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   padding: 0;
@@ -180,9 +184,26 @@ ul { margin: 0; padding: 0; list-style: none; }
   display: flex; justify-content: center; gap: 8px;
 }
 .hero-dots span {
-  width: 22px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .55); cursor: pointer;
+  width: 26px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .55); cursor: pointer;
+  /* 上下留出可点区域：圆点看起来还是 4px 的小条，但点击范围高了很多 */
+  padding: 10px 0; background-clip: content-box; box-sizing: content-box;
 }
-.hero-dots span.on { background: #fff; }
+.hero-dots span.on { background: #fff; background-clip: content-box; }
+
+/* 轮播左右切换箭头（鼠标移上去才显示，手机上可以直接滑动） */
+.hero-arrow {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  width: 40px; height: 56px; border: none; padding: 0;
+  background: rgba(0, 0, 0, .28); color: #fff; font-size: 30px; line-height: 1;
+  cursor: pointer; opacity: .35; transition: opacity .2s ease, background .2s ease; z-index: 3;
+}
+.hero-arrow.prev { left: 0; border-radius: 0 8px 8px 0; }
+.hero-arrow.next { right: 0; border-radius: 8px 0 0 8px; }
+.hero:hover .hero-arrow, .hero-arrow:focus { opacity: 1; }
+.hero-arrow:hover { background: rgba(194, 69, 106, .75); }
+@media (max-width: 720px) {
+  .hero-arrow { width: 30px; height: 44px; font-size: 24px; opacity: .55; }
+}
 @keyframes fade { from { opacity: .35; } to { opacity: 1; } }
 
 /* ---------------------------------------------------------- 分类入口 */
@@ -197,6 +218,19 @@ ul { margin: 0; padding: 0; list-style: none; }
 }
 .channel:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
 .channel img { width: 46px; height: 46px; margin: 0 auto 8px; border-radius: 50%; }
+
+/* 首页「同城2小时达 / 花材当日直采 / 花艺师手作 / 免费贺卡」：4 项平铺整个页面宽度
+   （.channels 默认是 8 列栅格，给 8 个类目用的；只有 4 项时会全挤在左边一半） */
+.channels.channels-4 { grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.channels.channels-4 .channel { padding: 20px 12px; }
+.channels.channels-4 .channel img { width: 54px; height: 54px; }
+.channels.channels-4 .channel span { font-size: 14px; }
+@media (max-width: 640px) {
+  .channels.channels-4 { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .channels.channels-4 .channel { padding: 12px 6px; }
+  .channels.channels-4 .channel img { width: 40px; height: 40px; }
+  .channels.channels-4 .channel span { font-size: 12px; }
+}
 .channel span { font-size: 13px; color: var(--ink); }
 
 /* ---------------------------------------------------------- 优惠券条 */
@@ -224,6 +258,23 @@ ul { margin: 0; padding: 0; list-style: none; }
   background: var(--rose);
   color: #fff;
   font-size: 12px;
+}
+/* 已使用 / 已过期的券：灰掉，不再提供"去使用" */
+.coupon-card.off {
+  background: #f7f5f6;
+  border-color: #e6e0e2;
+  opacity: .82;
+}
+.coupon-card.off .amount { color: #a99b9f; }
+.coupon-card .flag {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  color: #a99b9f;
+  border: 1px solid #e2dadd;
+  border-radius: 12px;
+  padding: 3px 9px;
+  white-space: nowrap;
 }
 
 /* ---------------------------------------------------------- 商品栅格 */
@@ -335,6 +386,10 @@ ul { margin: 0; padding: 0; list-style: none; }
 .qty { display: inline-flex; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
 .qty button { width: 32px; height: 32px; border: none; background: #fff; font-size: 16px; color: var(--ink); }
 .qty input { width: 48px; height: 32px; border: none; border-left: 1px solid var(--line); border-right: 1px solid var(--line); text-align: center; font-size: 14px; outline: none; }
+/* 数量可以手动输入，隐藏数字输入框自带的上下箭头，保持原有外观 */
+.qty input::-webkit-outer-spin-button,
+.qty input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.qty input[type=number] { -moz-appearance: textfield; }
 
 .detail-actions { display: flex; gap: 12px; margin-top: 24px; }
 .btn {
@@ -361,6 +416,10 @@ ul { margin: 0; padding: 0; list-style: none; }
 .comment-item .star { color: var(--gold); font-size: 12px; }
 .comment-item p { margin: 8px 0 0; font-size: 14px; line-height: 1.7; }
 .comment-item .admin { margin-top: 6px; font-size: 12px; color: var(--rose); }
+.comment-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.comment-imgs a { display: block; width: 78px; height: 78px; border-radius: 8px; overflow: hidden; background: var(--line); }
+.comment-imgs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.comment-imgs a:hover { opacity: .85; }
 
 /* ---------------------------------------------------------- 购物车 / 结算 */
 .cart-layout { display: grid; grid-template-columns: 1fr 320px; gap: 20px; align-items: start; }
@@ -410,7 +469,28 @@ ul { margin: 0; padding: 0; list-style: none; }
 .field textarea { height: 78px; padding: 10px 12px; resize: vertical; }
 .field input:focus, .field textarea:focus { border-color: var(--rose); }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* 注册页「昵称 + 手机号」并排行：grid/flex 子项默认 min-width:auto，
+   会被 input 的浏览器默认固有宽度(约170px)撑开——窄窗口下手机号框会顶出
+   420px 卡片框架。强制列最小宽度为 0 后，输入框始终只占半栏宽度。 */
+.form-row > .field { min-width: 0; }
+.form-row input { width: 100%; min-width: 0; max-width: 100%; }
 .check-line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+
+/* 省 / 市 / 区县 下拉选择（与小程序一致的选择体验，同时保留手动填写） */
+.field-head { display: flex; align-items: center; justify-content: space-between; }
+.field-head .link {
+  border: none; background: none; color: var(--rose); font-size: 12px;
+  padding: 0; cursor: pointer; text-decoration: underline;
+}
+.region-select { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.region-select select {
+  height: 38px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
+  font-size: 13px; color: var(--ink); background: #fff; outline: none; width: 100%;
+}
+.region-select select:focus { border-color: var(--rose); }
+.radio-row { display: flex; gap: 18px; font-size: 13px; color: var(--ink); }
+.radio-row label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ink); }
+.form-tip { font-size: 12px; color: var(--ink-2); line-height: 1.8; margin: -4px 0 4px; }
 
 /* ---------------------------------------------------------- 订单 */
 .order-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 16px; overflow: hidden; }
@@ -430,6 +510,15 @@ ul { margin: 0; padding: 0; list-style: none; }
 .auth-wrap h1 { margin: 0 0 6px; font-size: 22px; color: var(--rose); }
 .auth-wrap .tip { font-size: 12px; color: var(--ink-2); margin-bottom: 20px; }
 .auth-wrap .btn { width: 100%; margin-top: 8px; }
+/* 登录 / 注册 页签 */
+.auth-tabs { display: flex; gap: 8px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.auth-tabs button {
+  flex: 1; border: none; background: none; padding: 10px 0 12px; font-size: 15px;
+  color: var(--ink-2); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.auth-tabs button.on { color: var(--rose); font-weight: 700; border-bottom-color: var(--rose); }
+.auth-switch { margin-top: 14px; font-size: 13px; color: var(--ink-2); text-align: center; }
+.auth-switch a { color: var(--rose); font-weight: 600; margin-left: 2px; }
 .demo-accounts { margin-top: 18px; padding: 12px; border-radius: 10px; background: var(--rose-paper); font-size: 12px; color: var(--ink-2); line-height: 1.9; }
 
 .me-head {
@@ -474,8 +563,10 @@ ul { margin: 0; padding: 0; list-style: none; }
 .modal-mask[hidden] { display: none; }
 .modal-box { background: #fff; width: 100%; max-width: 520px; border-radius: 16px 16px 0 0; padding: 18px; max-height: 70vh; overflow: auto; }
 .modal-box h3 { margin: 0 0 14px; font-size: 16px; }
-.coupon-pick { display: flex; gap: 12px; align-items: center; padding: 12px; border: 1px dashed #e8b7c6; border-radius: 10px; margin-bottom: 10px; }
-.coupon-pick.disabled { opacity: .45; }
+.coupon-pick { display: flex; gap: 12px; align-items: center; padding: 12px; border: 1px dashed #e8b7c6; border-radius: 10px; margin-bottom: 10px; cursor: pointer; }
+.coupon-pick.on { border-style: solid; border-color: var(--rose); background: var(--rose-light); }
+.coupon-pick.disabled { opacity: .45; cursor: not-allowed; }
+.coupon-pick .picked { font-style: normal; font-size: 11px; color: var(--rose); border: 1px solid var(--rose); border-radius: 8px; padding: 1px 6px; flex: none; }
 .coupon-pick .a { font-size: 22px; color: var(--rose); font-weight: 700; }
 .coupon-pick .i { flex: 1; }
 .coupon-pick .i b { font-size: 13px; }
@@ -548,3 +639,126 @@ ul { margin: 0; padding: 0; list-style: none; }
   .mobile-nav a .ico { font-size: 18px; line-height: 1; }
   .site-footer { padding-bottom: 80px; }
 }
+
+/* ---------------------------------------------------------- 拼团 / 团购 */
+.groupon-banner {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  background: linear-gradient(120deg, #c2456a 0%, #e0799a 60%, #f3b9c9 100%);
+  color: #fff; border-radius: var(--radius); padding: 16px 20px; margin-bottom: 18px;
+}
+.groupon-banner b { font-size: 17px; }
+.groupon-banner span { font-size: 13px; opacity: .92; }
+.groupon-banner .btn { margin-left: auto; background: #fff; color: var(--rose); }
+
+/* 拼团商品卡：在普通鲜花卡上叠加团购价与成团条件 */
+.groupon-card { position: relative; }
+.groupon-card .gp-tag {
+  position: absolute; left: 10px; top: 10px; z-index: 2;
+  background: var(--rose); color: #fff; font-size: 11px;
+  padding: 3px 9px; border-radius: 12px;
+}
+.groupon-card .gp-cond {
+  display: flex; align-items: center; gap: 8px; margin-top: 8px;
+  font-size: 12px; color: var(--rose); background: var(--rose-paper);
+  border-radius: 8px; padding: 6px 10px;
+}
+.groupon-card .gp-cond em { font-style: normal; margin-left: auto; color: var(--ink-2); }
+.groupon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+
+/* 正在拼团列表 */
+.team-row {
+  display: flex; align-items: center; gap: 14px;
+  background: #fff; border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 16px; margin-bottom: 12px;
+}
+.team-row img { width: 62px; height: 62px; border-radius: 10px; object-fit: cover; flex: none; }
+.team-row .info { flex: 1; min-width: 0; }
+.team-row .info b { display: block; font-size: 14px; }
+.team-row .info .sub { margin-top: 5px; font-size: 12px; color: var(--ink-2); }
+.team-row .price { text-align: right; flex: none; }
+.team-row .price .now { color: var(--rose); font-weight: 700; font-size: 16px; }
+.team-row .price .old { font-size: 12px; color: var(--ink-2); text-decoration: line-through; }
+.team-row .act { flex: none; margin-left: 8px; }
+
+/* 头像堆叠，表示已有几人参团 */
+.joiners { display: flex; align-items: center; margin-top: 7px; }
+.joiners .av {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--rose-light);
+  color: var(--rose); font-size: 11px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid #fff; margin-right: -6px;
+}
+.joiners .tip { margin-left: 12px; font-size: 12px; color: var(--rose); }
+.joiners .tip.ok { color: #2f9e63; }
+
+/* 成团进度条 */
+.progress { height: 5px; border-radius: 3px; background: #f1e4e8; overflow: hidden; margin-top: 8px; max-width: 220px; }
+.progress i { display: block; height: 100%; background: linear-gradient(90deg, #e08aa0, var(--rose)); }
+
+/* 拼团详情弹层内的团长信息 */
+.team-head { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px dashed var(--line); margin-bottom: 14px; }
+.team-head .avatar {
+  width: 44px; height: 44px; border-radius: 50%; background: var(--rose-light);
+  color: var(--rose); display: flex; align-items: center; justify-content: center; font-size: 17px;
+}
+.team-head .who b { font-size: 14px; }
+.team-head .who div { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+
+/* ---------------------------------------------------------- 退款 / 售后 */
+.refund-tip {
+  background: #fff8ec; border: 1px solid #f2dfb0; color: #8a6a2f;
+  border-radius: 10px; padding: 10px 14px; font-size: 13px; line-height: 1.8; margin-bottom: 14px;
+}
+.refund-info {
+  background: var(--rose-paper); border-radius: 10px; padding: 12px 14px;
+  font-size: 13px; color: var(--ink-2); line-height: 2; margin-bottom: 14px;
+}
+.refund-info b { color: var(--rose); }
+.status-tag {
+  display: inline-block; font-size: 11px; padding: 2px 9px; border-radius: 10px; margin-left: 8px;
+  background: #f1e4e8; color: var(--ink-2); vertical-align: middle;
+}
+.status-tag.doing { background: #fdf1d8; color: #9a7222; }
+.status-tag.done { background: #e3f5ea; color: #2f9e63; }
+.status-tag.fail { background: #fbe6e6; color: #c0392b; }
+.status-tag.rose { background: var(--rose-light); color: var(--rose); }
+
+/* 售后 / 评价弹层里的单选块 */
+.pick-list { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 14px; }
+.pick-item {
+  display: flex; align-items: center; gap: 10px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; font-size: 13px;
+}
+.pick-item.on { border-color: var(--rose); background: var(--rose-paper); color: var(--rose); }
+.pick-item small { display: block; color: var(--ink-2); font-size: 11px; margin-top: 3px; }
+.pick-item input { accent-color: var(--rose); }
+
+/* 星级评分 */
+.star-pick { display: flex; align-items: center; gap: 6px; font-size: 24px; color: #ddd0d4; }
+.star-pick span { cursor: pointer; line-height: 1; transition: color .15s, transform .15s; }
+.star-pick span.on { color: var(--gold); }
+.star-pick span:active { transform: scale(1.15); }
+.star-pick .txt { font-size: 12px; color: var(--ink-2); margin-left: 8px; }
+
+/* 待评价 / 我的评价 列表 */
+.comment-goods {
+  display: flex; align-items: center; gap: 12px; padding: 12px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.comment-goods:last-child { border-bottom: none; }
+.comment-goods img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; flex: none; }
+.comment-goods .info { flex: 1; min-width: 0; }
+.comment-goods .info b { display: block; font-size: 14px; }
+.comment-goods .info span { font-size: 12px; color: var(--ink-2); }
+.comment-goods .act { flex: none; }
+
+/* 评价按订单提交：详情页每条评价下面列出这一单买了哪些花 */
+.comment-goods-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.comment-goods-list .lbl { font-size: 12px; color: var(--ink-2); }
+.comment-goods-list .cg {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 220px;
+  padding: 3px 10px 3px 4px; border-radius: 14px; background: var(--rose-paper);
+  font-size: 12px; color: var(--ink);
+}
+.comment-goods-list .cg:hover { color: var(--rose); }
+.comment-goods-list .cg img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex: none; }
+.comment-goods-list .cg i { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -7,7 +7,7 @@
       </view>
       <view class="c">
         <view class="mobile">{{item.tel}}</view>
-        <view class="address">{{item.addressDetail}}</view>
+        <view class="address">{{item.province}}{{item.city}}{{item.county}}{{item.addressDetail}}</view>
       </view>
       <view class="r">
         <van-icon catchtap="deleteAddress" data-address-id="{{item.id}}" class="del" name="delete"/>

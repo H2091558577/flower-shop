@@ -36,6 +36,20 @@ public class LitemallOrderService {
         return (int) litemallOrderMapper.countByExample(example);
     }
 
+    /**
+     * 某款鲜花的已售数量（下单后立即变化，取消/退款后回退）
+     *
+     * @param goodsId 鲜花ID
+     * @return 已售数量
+     */
+    public int countGoodsSales(Integer goodsId) {
+        if (goodsId == null) {
+            return 0;
+        }
+        Integer sales = orderMapper.countGoodsSales(goodsId);
+        return sales == null ? 0 : sales;
+    }
+
     public LitemallOrder findById(Integer orderId) {
         return litemallOrderMapper.selectByPrimaryKey(orderId);
     }
@@ -207,6 +221,77 @@ public class LitemallOrderService {
         order.setAftersaleStatus(statusReject);
         order.setUpdateTime(LocalDateTime.now());
         litemallOrderMapper.updateByPrimaryKeySelective(order);
+    }
+
+    /**
+     * 批量按订单ID查询订单，供售后列表补充订单状态（避免 N+1 查询）。
+     *
+     * @param userId   用户ID，为空则不限用户
+     * @param orderIds 订单ID集合
+     * @return 订单列表
+     */
+    public List<LitemallOrder> queryByIds(Integer userId, List<Integer> orderIds) {
+        if (orderIds == null || orderIds.isEmpty()) {
+            return new ArrayList<>();
+        }
+        LitemallOrderExample example = new LitemallOrderExample();
+        LitemallOrderExample.Criteria criteria = example.or();
+        if (userId != null) {
+            criteria.andUserIdEqualTo(userId);
+        }
+        criteria.andIdIn(orderIds).andDeletedEqualTo(false);
+        return litemallOrderMapper.selectByExample(example);
+    }
+
+    /**
+     * 查询用户已收货（含系统自动确认）的订单，供「我的评价」先过滤再分页使用。
+     *
+     * @param userId 用户ID
+     * @param cap    最多取多少条，避免历史订单过多时全表扫描
+     * @return 订单列表（只取 id 列）
+     */
+    public List<LitemallOrder> queryReceived(Integer userId, int cap) {
+        LitemallOrderExample example = new LitemallOrderExample();
+        example.or().andUserIdEqualTo(userId)
+                .andOrderStatusIn(Arrays.asList(OrderUtil.STATUS_CONFIRM, OrderUtil.STATUS_AUTO_CONFIRM))
+                .andDeletedEqualTo(false);
+        example.setOrderByClause(LitemallOrder.Column.addTime.desc());
+        PageHelper.startPage(1, cap <= 0 ? 500 : cap);
+        return litemallOrderMapper.selectByExampleSelective(example, LitemallOrder.Column.id);
+    }
+
+    /**
+     * 在指定订单集合内分页查询「已收货」的订单。
+     * <p>
+     * 「我的评价」按 showType 区分待评价 / 已评价时，过滤条件落在订单商品上，
+     * 必须先把命中的订单ID筛出来再分页；如果先分页再过滤，会出现
+     * total 有值但当前页 list 为空的情况。
+     *
+     * @param userId   用户ID
+     * @param ids      允许命中的订单ID集合
+     * @param page     分页页数
+     * @param limit    分页大小
+     * @param sort     排序字段
+     * @param order    排序方式
+     * @return 分页后的订单列表
+     */
+    public List<LitemallOrder> queryReceivedByIds(Integer userId, List<Integer> ids, Integer page, Integer limit, String sort, String order) {
+        if (ids == null || ids.isEmpty()) {
+            return new ArrayList<>();
+        }
+        PageHelper.clearPage();
+        LitemallOrderExample example = new LitemallOrderExample();
+        example.or().andUserIdEqualTo(userId)
+                .andIdIn(ids)
+                .andOrderStatusIn(Arrays.asList(OrderUtil.STATUS_CONFIRM, OrderUtil.STATUS_AUTO_CONFIRM))
+                .andDeletedEqualTo(false);
+        if (!StringUtils.isEmpty(sort) && !StringUtils.isEmpty(order)) {
+            example.setOrderByClause(sort + " " + order);
+        } else {
+            example.setOrderByClause(LitemallOrder.Column.addTime.desc());
+        }
+        PageHelper.startPage(page, limit);
+        return litemallOrderMapper.selectByExample(example);
     }
 
 

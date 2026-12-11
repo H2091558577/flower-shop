@@ -250,10 +250,15 @@ Page({
     // storage中设置了cartId，则是购物车购买
     try {
       wx.setStorageSync('cartId', 0);
-      wx.navigateTo({
-        url: '/pages/checkout/checkout'
-      })
+      // 清掉上一单残留的团购 / 优惠券选择，结算页按当前购物车重新计算
+      wx.removeStorageSync('grouponRulesId');
+      wx.removeStorageSync('grouponLinkId');
+      wx.removeStorageSync('couponId');
+      wx.removeStorageSync('userCouponId');
     } catch (e) {}
+    wx.navigateTo({
+      url: '/pages/checkout/checkout'
+    })
 
   },
   deleteCart: function() {

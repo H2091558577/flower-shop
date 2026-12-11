@@ -4,6 +4,18 @@
       <view class="label">下单时间：</view>
       <view class="txt">{{orderInfo.addTime}}</view>
     </view>
+    <view class="item" wx:if="{{orderInfo.payTime}}">
+      <view class="label">支付时间：</view>
+      <view class="txt">{{orderInfo.payTime}}</view>
+    </view>
+    <view class="item" wx:if="{{orderInfo.shipTime}}">
+      <view class="label">发货时间：</view>
+      <view class="txt">{{orderInfo.shipTime}}</view>
+    </view>
+    <view class="item" wx:if="{{orderInfo.confirmTime}}">
+      <view class="label">收货时间：</view>
+      <view class="txt">{{orderInfo.confirmTime}}</view>
+    </view>
     <view class="item">
       <view class="label">订单编号：</view>
       <view class="txt">{{orderInfo.orderSn}}</view>

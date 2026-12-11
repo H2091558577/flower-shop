@@ -1,8 +1,14 @@
 <view class="container">
   <view class="profile-info" bindtap="goLogin">
-    <image class="avatar" src="{{userInfo.avatarUrl}}"></image>
+    <image class="avatar" src="{{userInfo.avatarUrl || '/static/images/my.png'}}"></image>
     <view class="info">
       <text class="name">{{userInfo.nickName}}</text>
+      <text class="sub" wx:if="{{hasLogin && userInfo.mobile}}">{{userInfo.mobile}}</text>
+      <text class="sub" wx:elif="{{hasLogin}}">未绑定手机号</text>
+    </view>
+    <view class="edit" wx:if="{{hasLogin}}" catchtap="goProfile">
+      <text>编辑资料</text>
+      <van-icon name="arrow" />
     </view>
   </view>
 
@@ -78,10 +84,10 @@
   </view>
   <view class='user_column'>
 
-    <button class="user_column_item_phone" open-type="getPhoneNumber" bindgetphonenumber="bindPhoneNumber">
+    <view class='user_column_item' bindtap='goChangePhone'>
       <image class='user_column_item_image' src='/static/images/mobile.png'></image>
-      <view class='user_column_item_text'>绑定手机</view>
-    </button>
+      <view class='user_column_item_text'>更换手机号</view>
+    </view>
     <view class='user_column_item' bindtap='goHelp'>
       <image class='user_column_item_image' src='/static/images/help.png'></image>
       <view class='user_column_item_text'>帮助中心</view>
@@ -91,7 +97,7 @@
       <view class='user_column_item_text'>意见反馈</view>
     </view>
     <view class='user_column_item'>
-      <contact-button style="opacity:0;position:absolute;" type="default-dark" session-from="weapp" size="27">
+      <contact-button class="contact-btn" type="default-dark" session-from="weapp" size="27">
       </contact-button>
       <image class='user_column_item_image' src='/static/images/customer.png'></image>
       <view class='user_column_item_text'>联系客服</view>

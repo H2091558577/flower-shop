@@ -19,9 +19,10 @@ public class OrderValidator implements ConstraintValidator<Order, String> {
 
     @Override
     public boolean isValid(String s, ConstraintValidatorContext constraintValidatorContext) {
-        if (!valueList.contains(s.toUpperCase())) {
-            return false;
+        // 参数缺省时不要 NPE，交给默认值处理
+        if (s == null || s.isEmpty()) {
+            return true;
         }
-        return true;
+        return valueList.contains(s.toUpperCase());
     }
 }

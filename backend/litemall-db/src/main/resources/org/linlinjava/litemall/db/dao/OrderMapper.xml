@@ -171,4 +171,13 @@
             order by ${orderByClause}
         </if>
     </select>
+    <select id="countGoodsSales" resultType="java.lang.Integer">
+        select ifnull(sum(og.number), 0)
+        from litemall_order_goods og
+        inner join litemall_order o on o.id = og.order_id
+        where og.goods_id = #{goodsId,jdbcType=INTEGER}
+          and og.deleted = 0
+          and o.deleted = 0
+          and o.order_status not in (102, 103, 104, 202, 203, 204)
+    </select>
 </mapper>

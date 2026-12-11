@@ -5,7 +5,9 @@ import org.apache.commons.logging.LogFactory;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.linlinjava.litemall.admin.annotation.RequiresPermissionsDesc;
 import org.linlinjava.litemall.admin.dto.GoodsAllinone;
+import org.linlinjava.litemall.admin.dto.GoodsStockItem;
 import org.linlinjava.litemall.admin.service.AdminGoodsService;
+import org.linlinjava.litemall.core.util.ResponseUtil;
 import org.linlinjava.litemall.core.validator.Order;
 import org.linlinjava.litemall.core.validator.Sort;
 import org.linlinjava.litemall.db.domain.LitemallGoods;
@@ -14,6 +16,8 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import javax.validation.constraints.NotNull;
+import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/admin/goods")
@@ -103,6 +107,40 @@ public class AdminGoodsController {
     public Object detail(@NotNull Integer id) {
         return adminGoodsService.detail(id);
 
+    }
+
+    /**
+     * 直接修改库存（后台「鲜花列表 → 改库存」，不用进编辑页）
+     *
+     * @param items [{productId: 1, number: 88}, ...]
+     * @return 操作结果
+     */
+    @RequiresPermissions("admin:goods:update")
+    @RequiresPermissionsDesc(menu = {"商品管理", "商品管理"}, button = "改库存")
+    @PostMapping("/stock")
+    public Object updateStock(@RequestBody List<GoodsStockItem> items) {
+        return adminGoodsService.updateStock(items);
+    }
+
+    /**
+     * 鲜花上架 / 下架（后台「鲜花列表」的一键上下架）
+     *
+     * @param body {id: 1, isOnSale: false}
+     * @return 操作结果
+     */
+    @RequiresPermissions("admin:goods:update")
+    @RequiresPermissionsDesc(menu = {"商品管理", "商品管理"}, button = "上下架")
+    @PostMapping("/onSale")
+    public Object updateOnSale(@RequestBody Map<String, Object> body) {
+        if (body == null) {
+            return ResponseUtil.badArgument();
+        }
+        Object idValue = body.get("id");
+        Object onSaleValue = body.get("isOnSale");
+        if (!(idValue instanceof Number) || !(onSaleValue instanceof Boolean)) {
+            return ResponseUtil.badArgument();
+        }
+        return adminGoodsService.updateOnSale(((Number) idValue).intValue(), (Boolean) onSaleValue);
     }
 
 }

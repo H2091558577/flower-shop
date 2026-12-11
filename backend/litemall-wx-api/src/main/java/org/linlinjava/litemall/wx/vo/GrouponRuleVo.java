@@ -5,6 +5,17 @@ import java.time.LocalDateTime;
 
 public class GrouponRuleVo {
     private Integer id;
+    /** 团购规则ID（下单 / 结算 / 优惠券筛选时使用，与商品ID id 不同） */
+    private Integer rulesId;
+
+    public Integer getRulesId() {
+        return rulesId;
+    }
+
+    public void setRulesId(Integer rulesId) {
+        this.rulesId = rulesId;
+    }
+
     private String name;
     private String brief;
     private String picUrl;

@@ -1,6 +1,32 @@
 <view class="container">
   <scroll-view class="groupon-list" scroll-y="true" scroll-top="{{scrollTop}}">
 
+    <!-- 正在拼团：别人已经发起、还差几人的团，可以直接参团 -->
+    <view class="ongoing" wx:if="{{ongoingList.length > 0}}">
+      <view class="ongoing-title">
+        <text class="t">正在拼团</text>
+        <text class="sub">还差 1 人也能成团，点击「去参团」</text>
+      </view>
+      <view class="o-item" wx:for="{{ongoingList}}" wx:key="id">
+        <image class="o-img" src="{{item.picUrl}}" mode="aspectFill"></image>
+        <view class="o-info">
+          <view class="o-name">{{item.goodsName}}</view>
+          <view class="o-meta">团长：{{item.creator || '花友'}} · 已参团 {{item.joinerCount}} 人</view>
+          <view class="o-remain">还差 <text class="num">{{item.remainCount}}</text> 人成团</view>
+          <view class="o-price">
+            <text class="now">团购价 ￥{{item.grouponPrice}}</text>
+            <text class="old">￥{{item.retailPrice}}</text>
+          </view>
+        </view>
+        <view class="o-join" catchtap="goJoin" data-goods="{{item.goodsId}}" data-groupon="{{item.id}}">去参团</view>
+      </view>
+    </view>
+
+    <view class="ongoing-title" wx:if="{{grouponList.length > 0}}">
+      <text class="t">拼团活动</text>
+      <text class="sub">选择一个鲜花开团，邀请好友一起买</text>
+    </view>
+
     <view class="item" wx:for="{{grouponList}}" wx:for-index="index" wx:for-item="item" wx:key="id">
       <navigator url="/pages/goods/goods?id={{item.id}}">
         <image class="img" src="{{item.picUrl}}" background-size="cover"></image>

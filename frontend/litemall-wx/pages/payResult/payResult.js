@@ -1,5 +1,6 @@
 var util = require('../../utils/util.js');
 var api = require('../../config/api.js');
+var pay = require('../../utils/pay.js');
 
 var app = getApp();
 Page({
@@ -31,32 +32,15 @@ Page({
   },
   payOrder() {
     let that = this;
-    util.request(api.OrderPrepay, {
-      orderId: that.data.orderId
-    }, 'POST').then(function(res) {
-      if (res.errno === 0) {
-        const payParam = res.data;
-        console.log("支付过程开始")
-        wx.requestPayment({
-          'timeStamp': payParam.timeStamp,
-          'nonceStr': payParam.nonceStr,
-          'package': payParam.packageValue,
-          'signType': payParam.signType,
-          'paySign': payParam.paySign,
-          'success': function(res) {
-            console.log("支付过程成功")
-            that.setData({
-              status: true
-            });
-          },
-          'fail': function(res) {
-            console.log("支付过程失败")
-            util.showErrorToast('支付失败');
-          },
-          'complete': function(res) {
-            console.log("支付过程结束")
-          }
+    // 先走微信支付，无商户号时自动回退到演示环境的模拟支付
+    pay.payOrder(that.data.orderId, {
+      success: function () {
+        that.setData({
+          status: true
         });
+      },
+      fail: function (msg) {
+        util.showErrorToast(msg || '支付失败');
       }
     });
   }

@@ -169,7 +169,7 @@ public class LitemallCouponService {
     }
 
     /**
-     * 查询过期的优惠券:
+     * 查询已领取过期的优惠券（用于后台列表实时判断状态）：
      * 注意：如果timeType=0, 即基于领取时间有效期的优惠券，则优惠券不会过期
      *
      * @return
@@ -178,5 +178,17 @@ public class LitemallCouponService {
         LitemallCouponExample example = new LitemallCouponExample();
         example.or().andStatusEqualTo(CouponConstant.STATUS_NORMAL).andTimeTypeEqualTo(CouponConstant.TIME_TYPE_TIME).andEndTimeLessThan(LocalDateTime.now()).andDeletedEqualTo(false);
         return couponMapper.selectByExample(example);
+    }
+
+    /**
+     * 统计某个优惠券的已领取数量（未删除的领取记录）
+     *
+     * @param couponId 优惠券ID
+     * @return 已领取数量
+     */
+    public Integer countTaken(Integer couponId) {
+        LitemallCouponUserExample example = new LitemallCouponUserExample();
+        example.or().andCouponIdEqualTo(couponId).andDeletedEqualTo(false);
+        return (int) couponUserMapper.countByExample(example);
     }
 }

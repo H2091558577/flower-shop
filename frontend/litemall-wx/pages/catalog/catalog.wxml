@@ -1,30 +1,65 @@
 <view class="container">
   <view class="search">
-    <navigator url="/pages/search/search" class="input">
-      <van-icon name="search"/>
+    <view class="input" bindtap="goSearch">
+      <van-icon name="search" />
       <text class="txt">搜索鲜花，共 {{goodsCount}} 款好物</text>
-    </navigator>
+    </view>
   </view>
+
   <view class="catalog">
-    <scroll-view class="nav" scroll-y="true">
-      <view class="item {{ currentCategory.id == item.id ? 'active' : ''}}" wx:for="{{categoryList}}" wx:key="id" data-id="{{item.id}}" data-index="{{index}}" bindtap="switchCate">{{item.name}}</view>
-    </scroll-view>
-    <scroll-view class="cate" scroll-y="true">
-      <navigator url="url" class="banner">
-        <image class="image" src="{{currentCategory.picUrl}}"></image>
-        <view class="txt">{{currentCategory.frontName}}</view>
-      </navigator>
+    <!-- 左侧：大分类 + 缩进的小分类；随页面滚动吸顶，与网页版侧栏一致 -->
+    <view class="nav">
+      <view
+        class="item all {{!currentId ? 'active' : ''}}"
+        data-id=""
+        data-name="全部鲜花"
+        bindtap="switchCate">全部鲜花</view>
+
+      <block wx:for="{{navList}}" wx:key="id">
+        <view
+          class="item l1 {{currentId && currentId == item.id ? 'active' : ''}}"
+          data-id="{{item.id}}"
+          data-name="{{item.name}}"
+          bindtap="switchCate">{{item.name}}</view>
+
+        <view
+          class="sub {{currentId && currentId == child.id ? 'active' : ''}}"
+          wx:for="{{item.children}}"
+          wx:for-item="child"
+          wx:key="id"
+          data-id="{{child.id}}"
+          data-name="{{item.name}} · {{child.name}}"
+          bindtap="switchCate">{{child.name}}</view>
+      </block>
+    </view>
+
+    <!-- 右侧：直接显示当前分类下的鲜花，不需要再点进去；
+         用页面自身滚动（不是 scroll-view），这样 onReachBottom 才能触发分页加载 -->
+    <view class="main">
       <view class="hd">
         <text class="line"></text>
-        <text class="txt">{{currentCategory.name}}分类</text>
+        <text class="txt">{{currentName}}</text>
         <text class="line"></text>
       </view>
-      <view class="bd">
-        <navigator url="/pages/category/category?id={{item.id}}" class="item {{(index+1) % 3 == 0 ? 'last' : ''}}" wx:key="id" wx:for="{{currentSubCategoryList}}">
-          <image class="icon" src="{{item.picUrl}}"></image>
-          <text class="txt">{{item.name}}</text>
-        </navigator>
+      <view class="count">共 {{total}} 款鲜花</view>
+
+      <view class="grid">
+        <view class="cell" wx:for="{{goodsList}}" wx:key="id" data-id="{{item.id}}" bindtap="goGoodsDetail">
+          <image class="pic" src="{{item.picUrl}}" mode="aspectFill" lazy-load="true"></image>
+          <view class="name">{{item.name}}</view>
+          <view class="brief">{{item.brief}}</view>
+          <view class="price">
+            <text class="now">￥{{item.retailPrice}}</text>
+            <text class="old" wx:if="{{item.counterPrice > item.retailPrice}}">￥{{item.counterPrice}}</text>
+          </view>
+          <view class="tag new" wx:if="{{item.isNew}}">新花</view>
+          <view class="tag hot" wx:elif="{{item.isHot}}">热销</view>
+        </view>
       </view>
-    </scroll-view>
+
+      <view class="tip" wx:if="{{!goodsList.length && !loading}}">该类目下暂无鲜花～</view>
+      <view class="tip" wx:if="{{loading}}">加载中…</view>
+      <view class="tip" wx:elif="{{finished && goodsList.length}}">没有更多了</view>
+    </view>
   </view>
 </view>

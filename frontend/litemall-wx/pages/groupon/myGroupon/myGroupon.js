@@ -24,9 +24,18 @@ Page({
     }).then(function(res) {
       if (res.errno === 0) {
         that.setData({
-          orderList: res.data.list
+          orderList: (res.data && res.data.list) || []
         });
+      } else {
+        util.showErrorToast(res.errmsg || '拼团记录加载失败');
       }
+    }).catch(function() {
+      util.showErrorToast('网络异常，拼团记录加载失败');
+    });
+  },
+  goGrouponList: function() {
+    wx.navigateTo({
+      url: '/pages/groupon/grouponList/grouponList'
     });
   },
   switchTab: function(event) {

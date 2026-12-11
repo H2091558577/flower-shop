@@ -14,6 +14,10 @@ public class CouponVo {
     private LocalDateTime startTime;
     private LocalDateTime endTime;
     private boolean available;
+    /** 用户券状态：0 可用，1 已使用，2 已过期，3 已失效 */
+    private Short status;
+    /** 是否已经过期（按有效期算，与状态无关） */
+    private boolean expired;
 
     public Integer getId() {
         return id;
@@ -93,5 +97,21 @@ public class CouponVo {
 
     public void setAvailable(boolean available) {
         this.available = available;
+    }
+
+    public Short getStatus() {
+        return status;
+    }
+
+    public void setStatus(Short status) {
+        this.status = status;
+    }
+
+    public boolean isExpired() {
+        return expired;
+    }
+
+    public void setExpired(boolean expired) {
+        this.expired = expired;
     }
 }

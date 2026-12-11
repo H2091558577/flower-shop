@@ -177,6 +177,13 @@ public class AdminAftersaleController {
         Integer orderId = aftersaleOne.getOrderId();
         LitemallOrder order = orderService.findById(orderId);
 
+        // 演示环境走模拟支付（/wx/order/mockpay），没有微信支付商户号，真实退款接口必然失败。
+        // 因此对「没有真实微信流水」的订单一律按模拟退款处理：跳过微信调用，
+        // 后面的状态更新与库存返还照常执行。判定条件有两个：
+        //   1) refund_type = SIMULATE —— 用户端申请退款时已标记；
+        //   2) pay_id 为空 —— 订单是通过模拟支付完成的，微信侧根本没有这笔交易。
+        boolean simulate = order != null && org.linlinjava.litemall.admin.service.AdminOrderService.isSimulatedPay(order);
+
         // 微信退款
         WxPayRefundRequest wxPayRefundRequest = new WxPayRefundRequest();
         wxPayRefundRequest.setOutTradeNo(order.getOrderSn());
@@ -186,20 +193,22 @@ public class AdminAftersaleController {
         wxPayRefundRequest.setTotalFee(order.getActualPrice().multiply(new BigDecimal(100)).intValue());
         wxPayRefundRequest.setRefundFee(totalFee);
 
-        WxPayRefundResult wxPayRefundResult;
-        try {
-            wxPayRefundResult = wxPayService.refund(wxPayRefundRequest);
-        } catch (WxPayException e) {
-            logger.error(e.getMessage(), e);
-            return ResponseUtil.fail(ORDER_REFUND_FAILED, "订单退款失败");
-        }
-        if (!wxPayRefundResult.getReturnCode().equals("SUCCESS")) {
-            logger.warn("refund fail: " + wxPayRefundResult.getReturnMsg());
-            return ResponseUtil.fail(ORDER_REFUND_FAILED, "订单退款失败");
-        }
-        if (!wxPayRefundResult.getResultCode().equals("SUCCESS")) {
-            logger.warn("refund fail: " + wxPayRefundResult.getReturnMsg());
-            return ResponseUtil.fail(ORDER_REFUND_FAILED, "订单退款失败");
+        WxPayRefundResult wxPayRefundResult = null;
+        if (!simulate) {
+            try {
+                wxPayRefundResult = wxPayService.refund(wxPayRefundRequest);
+            } catch (WxPayException e) {
+                logger.error(e.getMessage(), e);
+                return ResponseUtil.fail(ORDER_REFUND_FAILED, "订单退款失败");
+            }
+            if (!wxPayRefundResult.getReturnCode().equals("SUCCESS")) {
+                logger.warn("refund fail: " + wxPayRefundResult.getReturnMsg());
+                return ResponseUtil.fail(ORDER_REFUND_FAILED, "订单退款失败");
+            }
+            if (!wxPayRefundResult.getResultCode().equals("SUCCESS")) {
+                logger.warn("refund fail: " + wxPayRefundResult.getReturnMsg());
+                return ResponseUtil.fail(ORDER_REFUND_FAILED, "订单退款失败");
+            }
         }
 
         aftersaleOne.setStatus(AftersaleConstant.STATUS_REFUND);
@@ -207,6 +216,37 @@ public class AdminAftersaleController {
         aftersaleService.updateById(aftersaleOne);
 
         orderService.updateAftersaleStatus(orderId, AftersaleConstant.STATUS_REFUND);
+
+        // 模拟退款：没有真实资金流水，这里把订单也标记为「已退款」，
+        // 否则用户端会一直停在「退款审核中」。
+        if (simulate) {
+            // 上面 updateAftersaleStatus 已经改过这一行，内存里的 order 带着旧的 update_time，
+            // 直接拿它做乐观锁更新必然「更新数据已经失效」，所以重新读一次。
+            LitemallOrder fresh = orderService.findById(orderId);
+            if (fresh == null) {
+                return ResponseUtil.badArgumentValue();
+            }
+            LocalDateTime refundNow = LocalDateTime.now();
+            BigDecimal before = fresh.getActualPrice();
+            fresh.setOrderStatus(OrderUtil.STATUS_REFUND_CONFIRM);
+            fresh.setEndTime(refundNow);
+            fresh.setRefundAmount(aftersaleOne.getAmount());
+            fresh.setRefundType("模拟退款");
+            fresh.setRefundContent("售后退款（演示环境模拟）");
+            fresh.setRefundTime(refundNow);
+            if (orderService.updateWithOptimisticLocker(fresh) == 0) {
+                return ResponseUtil.updatedDateExpired();
+            }
+
+            // 整单退完才算真正退款完成；只退一部分时订单仍是「已收货」，
+            // 但要把已退金额展示出来。差额返还优惠券由 wx 侧收尾统一处理。
+            boolean full = aftersaleOne.getAmount() != null && aftersaleOne.getAmount().compareTo(before) >= 0;
+            if (full) {
+                RefundHooks.fireRefunded(orderId);
+            } else {
+                RefundHooks.fireGrouponClosed(orderId);
+            }
+        }
 
         // NOTE
         // 如果是“退货退款”类型的售后，这里退款说明用户的货已经退回，则需要商品货品数量增加
@@ -218,6 +258,11 @@ public class AdminAftersaleController {
                 Short number = orderGoods.getNumber();
                 goodsProductService.addStock(productId, number);
             }
+        }
+
+        // 作废该订单占用的拼团席位。模拟退款分支已在上面回调过，这里只处理真实微信退款。
+        if (!simulate) {
+            RefundHooks.fireGrouponClosed(orderId);
         }
 
         // 发送短信通知，这里采用异步发送

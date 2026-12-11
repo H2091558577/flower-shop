@@ -1,5 +1,6 @@
 var util = require('../../utils/util.js');
 var api = require('../../config/api.js');
+var pay = require('../../utils/pay.js');
 
 var app = getApp();
 
@@ -20,14 +21,15 @@ Page({
     userCouponId: 0,
     message: '',
     grouponLinkId: 0, //参与的团购
-    grouponRulesId: 0 //团购规则ID
+    grouponRulesId: 0, //团购规则ID
+    isSubmitting: false // 防止重复点击
   },
   onLoad: function(options) {
     // 页面初始化 options为页面跳转所带来的参数
   },
 
   //获取checkou信息
-  getCheckoutInfo: function() {
+  getCheckoutInfo: function(retry) {
     let that = this;
     util.request(api.CartCheckout, {
       cartId: that.data.cartId,
@@ -36,10 +38,10 @@ Page({
       userCouponId: that.data.userCouponId,
       grouponRulesId: that.data.grouponRulesId
     }).then(function(res) {
-      if (res.errno === 0) {
+      if (res.errno === 0 && res.data) {
         that.setData({
-          checkedGoodsList: res.data.checkedGoodsList,
-          checkedAddress: res.data.checkedAddress,
+          checkedGoodsList: res.data.checkedGoodsList || [],
+          checkedAddress: res.data.checkedAddress || {},
           availableCouponLength: res.data.availableCouponLength,
           actualPrice: res.data.actualPrice,
           couponPrice: res.data.couponPrice,
@@ -52,8 +54,29 @@ Page({
           userCouponId: res.data.userCouponId,
           grouponRulesId: res.data.grouponRulesId,
         });
+        wx.hideLoading();
+        return;
       }
+
+      // cartId 是「立即购买」时写入的购物车条目 ID。
+      // 换账号登录 / 上一单已下单后，这个 ID 可能已经失效（后端返回 401），
+      // 此时清掉它并退回「按购物车结算」，避免结算页整页空白。
+      if (!retry && that.data.cartId) {
+        try {
+          wx.setStorageSync('cartId', 0);
+        } catch (e) {}
+        that.setData({
+          cartId: 0
+        });
+        that.getCheckoutInfo(true);
+        return;
+      }
+
       wx.hideLoading();
+      util.showErrorToast(res.errmsg || '结算信息加载失败，请返回重试');
+    }).catch(function() {
+      wx.hideLoading();
+      util.showErrorToast('网络异常，结算信息加载失败');
     });
   },
   selectAddress() {
@@ -81,30 +104,13 @@ Page({
       title: '加载中...',
     });
     try {
-      var cartId = wx.getStorageSync('cartId');
-      if (cartId === "") {
-        cartId = 0;
-      }
-      var addressId = wx.getStorageSync('addressId');
-      if (addressId === "") {
-        addressId = 0;
-      }
-      var couponId = wx.getStorageSync('couponId');
-      if (couponId === "") {
-        couponId = 0;
-      }
-      var userCouponId = wx.getStorageSync('userCouponId');
-      if (userCouponId === "") {
-        userCouponId = 0;
-      }
-      var grouponRulesId = wx.getStorageSync('grouponRulesId');
-      if (grouponRulesId === "") {
-        grouponRulesId = 0;
-      }
-      var grouponLinkId = wx.getStorageSync('grouponLinkId');
-      if (grouponLinkId === "") {
-        grouponLinkId = 0;
-      }
+      // 统一兜底：存储里没有 / 为空 / 为 null 时都按 0 处理
+      var cartId = wx.getStorageSync('cartId') || 0;
+      var addressId = wx.getStorageSync('addressId') || 0;
+      var couponId = wx.getStorageSync('couponId') || 0;
+      var userCouponId = wx.getStorageSync('userCouponId') || 0;
+      var grouponRulesId = wx.getStorageSync('grouponRulesId') || 0;
+      var grouponLinkId = wx.getStorageSync('grouponLinkId') || 0;
 
       this.setData({
         cartId: cartId,
@@ -131,10 +137,31 @@ Page({
 
   },
   submitOrder: function() {
+    // 防止重复点击
+    if (this.data.isSubmitting) {
+      return false;
+    }
+
     if (this.data.addressId <= 0) {
       util.showErrorToast('请选择收货地址');
       return false;
     }
+    if (!this.data.checkedGoodsList || this.data.checkedGoodsList.length <= 0) {
+      util.showErrorToast('没有可结算的鲜花，请重新选择');
+      return false;
+    }
+
+    // 设置提交中状态
+    this.setData({
+      isSubmitting: true
+    });
+
+    // 显示加载提示
+    wx.showLoading({
+      title: '支付处理中...',
+      mask: true
+    });
+
     util.request(api.OrderSubmit, {
       cartId: this.data.cartId,
       addressId: this.data.addressId,
@@ -146,9 +173,11 @@ Page({
     }, 'POST').then(res => {
       if (res.errno === 0) {
 
-        // 下单成功，重置couponId
+        // 下单成功，重置 cartId / couponId，避免下次结算还用已经失效的购物车和优惠券
         try {
           wx.setStorageSync('couponId', 0);
+          wx.setStorageSync('userCouponId', 0);
+          wx.setStorageSync('cartId', 0);
         } catch (error) {
 
         }
@@ -157,48 +186,33 @@ Page({
         const grouponLinkId = res.data.grouponLinkId;
         const payed = res.data.payed
         if (payed) {
+          wx.hideLoading();
           wx.redirectTo({
             url: '/pages/payResult/payResult?status=1&orderId=' + orderId
           });
           return
         }
-        util.request(api.OrderPrepay, {
-          orderId: orderId
-        }, 'POST').then(function(res) {
-          if (res.errno === 0) {
-            const payParam = res.data;
-            console.log("支付过程开始");
-            wx.requestPayment({
-              'timeStamp': payParam.timeStamp,
-              'nonceStr': payParam.nonceStr,
-              'package': payParam.packageValue,
-              'signType': payParam.signType,
-              'paySign': payParam.paySign,
-              'success': function(res) {
-                console.log("支付过程成功");
-                if (grouponLinkId) {
-                  setTimeout(() => {
-                    wx.redirectTo({
-                      url: '/pages/groupon/grouponDetail/grouponDetail?id=' + grouponLinkId
-                    })
-                  }, 1000);
-                } else {
-                  wx.redirectTo({
-                    url: '/pages/payResult/payResult?status=1&orderId=' + orderId
-                  });
-                }
-              },
-              'fail': function(res) {
-                console.log("支付过程失败");
+        // 先走微信支付，无商户号时自动回退到演示环境的模拟支付
+        const that = this;
+        pay.payOrder(orderId, {
+          success: function () {
+            wx.hideLoading();
+            if (grouponLinkId) {
+              setTimeout(() => {
                 wx.redirectTo({
-                  url: '/pages/payResult/payResult?status=0&orderId=' + orderId
-                });
-              },
-              'complete': function(res) {
-                console.log("支付过程结束")
-              }
-            });
-          } else {
+                  url: '/pages/groupon/grouponDetail/grouponDetail?id=' + grouponLinkId
+                })
+              }, 1000);
+            } else {
+              wx.redirectTo({
+                url: '/pages/payResult/payResult?status=1&orderId=' + orderId
+              });
+            }
+          },
+          fail: function (msg) {
+            wx.hideLoading();
+            that.setData({ isSubmitting: false });
+            util.showErrorToast(msg || '支付失败');
             wx.redirectTo({
               url: '/pages/payResult/payResult?status=0&orderId=' + orderId
             });
@@ -206,8 +220,14 @@ Page({
         });
 
       } else {
+        wx.hideLoading();
+        this.setData({ isSubmitting: false });
         util.showErrorToast(res.errmsg);
       }
+    }).catch(function() {
+      wx.hideLoading();
+      this.setData({ isSubmitting: false });
+      util.showErrorToast('网络异常，提交订单失败');
     });
   }
 });

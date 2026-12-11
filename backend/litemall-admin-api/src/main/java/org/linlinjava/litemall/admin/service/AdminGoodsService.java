@@ -1,8 +1,10 @@
 package org.linlinjava.litemall.admin.service;
 
+import com.github.pagehelper.PageInfo;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.linlinjava.litemall.admin.dto.GoodsAllinone;
+import org.linlinjava.litemall.admin.dto.GoodsStockItem;
 import org.linlinjava.litemall.admin.vo.CatVo;
 import org.linlinjava.litemall.core.qcode.QCodeService;
 import org.linlinjava.litemall.core.util.ResponseUtil;
@@ -45,7 +47,77 @@ public class AdminGoodsService {
     public Object list(Integer goodsId, String goodsSn, String name,
                        Integer page, Integer limit, String sort, String order) {
         List<LitemallGoods> goodsList = goodsService.querySelective(goodsId, goodsSn, name, page, limit, sort, order);
-        return ResponseUtil.okList(goodsList);
+
+        /* 列表里除了商品信息，再带上每个鲜花的库存合计，
+           这样后台「鲜花列表」可以直接看库存、直接改库存，不用进编辑页 */
+        List<Integer> goodsIds = new ArrayList<>();
+        for (LitemallGoods goods : goodsList) {
+            goodsIds.add(goods.getId());
+        }
+        Map<Integer, Integer> stockMap = productService.sumStockByGoodsIds(goodsIds);
+
+        PageInfo<LitemallGoods> pagedList = PageInfo.of(goodsList);
+        Map<String, Object> data = new HashMap<>();
+        data.put("list", goodsList);
+        data.put("total", pagedList.getTotal());
+        data.put("page", pagedList.getPageNum());
+        data.put("limit", pagedList.getPageSize());
+        data.put("pages", pagedList.getPages());
+        data.put("stockMap", stockMap);
+        return ResponseUtil.ok(data);
+    }
+
+    /**
+     * 直接修改库存（后台鲜花列表里的「改库存」）
+     * <p>
+     * 只改 litemall_goods_product.number，不碰价格、图片、规格等其它字段。
+     */
+    @Transactional
+    public Object updateStock(List<GoodsStockItem> items) {
+        if (items == null || items.isEmpty()) {
+            return ResponseUtil.badArgument();
+        }
+        for (GoodsStockItem item : items) {
+            if (item == null || item.getProductId() == null || item.getNumber() == null) {
+                return ResponseUtil.badArgument();
+            }
+            if (item.getNumber() < 0) {
+                return ResponseUtil.fail(401, "库存数量不能为负数");
+            }
+            if (item.getNumber() > 999999) {
+                return ResponseUtil.fail(401, "库存数量太大了（最多 999999）");
+            }
+        }
+        for (GoodsStockItem item : items) {
+            productService.updateStock(item.getProductId(), item.getNumber());
+        }
+        return ResponseUtil.ok();
+    }
+
+    /**
+     * 鲜花上架 / 下架（后台「鲜花列表」的一键上下架）
+     * <p>
+     * 只改 litemall_goods.is_on_sale 字段：下架后客户端不再展示、不可下单。
+     *
+     * @param id       鲜花ID
+     * @param isOnSale true 上架，false 下架
+     */
+    public Object updateOnSale(Integer id, Boolean isOnSale) {
+        if (id == null || isOnSale == null) {
+            return ResponseUtil.badArgument();
+        }
+        LitemallGoods goods = goodsService.findById(id);
+        if (goods == null) {
+            return ResponseUtil.badArgumentValue();
+        }
+        goods.setIsOnSale(isOnSale);
+        if (goodsService.updateById(goods) == 0) {
+            return ResponseUtil.updatedDataFailed();
+        }
+        Map<String, Object> data = new HashMap<>();
+        data.put("id", id);
+        data.put("isOnSale", isOnSale);
+        return ResponseUtil.ok(data);
     }
 
     private Object validate(GoodsAllinone goodsAllinone) {
@@ -57,6 +129,11 @@ public class AdminGoodsService {
         String goodsSn = goods.getGoodsSn();
         if (StringUtils.isEmpty(goodsSn)) {
             return ResponseUtil.badArgument();
+        }
+        // 专柜价格不能为负数
+        BigDecimal counterPrice = goods.getCounterPrice();
+        if (counterPrice != null && counterPrice.compareTo(BigDecimal.ZERO) < 0) {
+            return ResponseUtil.fail(401, "专柜价格不能为负数");
         }
         // 品牌商可以不设置，如果设置则需要验证品牌商存在
         Integer brandId = goods.getBrandId();
@@ -107,6 +184,10 @@ public class AdminGoodsService {
             BigDecimal price = product.getPrice();
             if (price == null) {
                 return ResponseUtil.badArgument();
+            }
+            // 规格价格不能为负数
+            if (price.compareTo(BigDecimal.ZERO) < 0) {
+                return ResponseUtil.fail(401, "规格价格不能为负数");
             }
 
             String[] productSpecifications = product.getSpecifications();

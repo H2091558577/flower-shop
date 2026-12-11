@@ -19,6 +19,105 @@ page, .container {
   margin-bottom: 20rpx;
 }
 
+/* 正在拼团 */
+.ongoing {
+  background: #fff;
+  margin-bottom: 20rpx;
+  padding-bottom: 10rpx;
+}
+
+.ongoing-title {
+  display: flex;
+  align-items: baseline;
+  padding: 24rpx 24rpx 12rpx 24rpx;
+  background: #fff;
+}
+
+.ongoing-title .t {
+  font-size: 32rpx;
+  color: #c2456a;
+  font-weight: bold;
+}
+
+.ongoing-title .sub {
+  margin-left: 16rpx;
+  font-size: 22rpx;
+  color: #999;
+}
+
+.o-item {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 24rpx;
+  border-top: 1rpx solid #f4f4f4;
+}
+
+.o-img {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 8rpx;
+  flex-shrink: 0;
+}
+
+.o-info {
+  flex: 1;
+  margin-left: 20rpx;
+  overflow: hidden;
+}
+
+.o-name {
+  font-size: 28rpx;
+  color: #333;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.o-meta {
+  font-size: 22rpx;
+  color: #999;
+  margin-top: 8rpx;
+}
+
+.o-remain {
+  font-size: 22rpx;
+  color: #c2456a;
+  margin-top: 6rpx;
+}
+
+.o-remain .num {
+  font-size: 28rpx;
+  font-weight: bold;
+}
+
+.o-price {
+  margin-top: 8rpx;
+}
+
+.o-price .now {
+  color: #c2456a;
+  font-size: 28rpx;
+}
+
+.o-price .old {
+  margin-left: 12rpx;
+  color: #999;
+  font-size: 22rpx;
+  text-decoration: line-through;
+}
+
+.o-join {
+  flex-shrink: 0;
+  width: 140rpx;
+  height: 60rpx;
+  line-height: 60rpx;
+  text-align: center;
+  border-radius: 30rpx;
+  background: #c2456a;
+  color: #fff;
+  font-size: 26rpx;
+}
+
 .groupon-list .img {
   margin-top: 12rpx;
   margin-right: 12rpx;

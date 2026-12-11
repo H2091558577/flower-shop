@@ -218,6 +218,7 @@ DROP TABLE IF EXISTS `litemall_comment`;
 CREATE TABLE `litemall_comment` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `value_id` int(11) NOT NULL DEFAULT '0' COMMENT '如果type=0，则是商品评论；如果是type=1，则是专题评论。',
+  `order_id` int(11) NOT NULL DEFAULT '0' COMMENT '评价归属的订单ID，一个订单一条评价；非订单评价为0。',
   `type` tinyint(3) NOT NULL DEFAULT '0' COMMENT '评论类型，如果type=0，则是商品评论；如果是type=1，则是专题评论；',
   `content` varchar(1023) DEFAULT '' COMMENT '评论内容',
   `admin_content` varchar(511) DEFAULT '' COMMENT '管理员回复内容',
@@ -229,7 +230,8 @@ CREATE TABLE `litemall_comment` (
   `update_time` datetime DEFAULT NULL COMMENT '更新时间',
   `deleted` tinyint(1) DEFAULT '0' COMMENT '逻辑删除',
   PRIMARY KEY (`id`),
-  KEY `id_value` (`value_id`)
+  KEY `id_value` (`value_id`),
+  KEY `id_order` (`order_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=1012 DEFAULT CHARSET=utf8mb4 COMMENT='评论表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -833,5 +835,26 @@ CREATE TABLE `litemall_user` (
 /*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
+
+-- --------------------------------------------------------------
+-- 图片表：图片本体存在数据库里（不走外部图床/磁盘相对路径）
+-- 由 DROP 建表语句单独维护，见 tools/image_store.sql
+-- --------------------------------------------------------------
+DROP TABLE IF EXISTS `litemall_image`;
+CREATE TABLE `litemall_image` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `name` varchar(120) NOT NULL DEFAULT '',
+  `content_type` varchar(60) NOT NULL DEFAULT 'image/jpeg',
+  `size` int(11) NOT NULL DEFAULT '0',
+  `data` longblob NOT NULL,
+  `add_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `deleted` tinyint(1) NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='图片（图片本体存在数据库里）';
+
+SET FOREIGN_KEY_CHECKS = @OLD_FOREIGN_KEY_CHECKS;
+SET UNIQUE_CHECKS = @OLD_UNIQUE_CHECKS;
 
 -- Dump completed on 2019-12-16 23:12:57

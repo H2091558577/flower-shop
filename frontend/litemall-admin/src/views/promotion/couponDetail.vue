@@ -23,7 +23,7 @@
         <el-col :span="4" class="table-cell-title">{{ $t('promotion_coupon_detail.table.status') }}</el-col>
         <el-col :span="4" class="table-cell-title">{{ $t('promotion_coupon_detail.table.goods_type') }}</el-col>
         <el-col :span="4" class="table-cell-title">{{ $t('promotion_coupon_detail.table.time_scope') }}</el-col>
-        <el-col :span="4" class="table-cell-title">{{ $t('promotion_coupon_detail.table.code') }}</el-col>
+        <el-col :span="4" class="table-cell-title">已领取</el-col>
         <el-col :span="4" class="table-cell-title">{{ $t('promotion_coupon_detail.table.total') }}</el-col>
       </el-row>
       <el-row>
@@ -31,7 +31,7 @@
         <el-col :span="4" class="table-cell">{{ coupon.status | formatStatus }}</el-col>
         <el-col :span="4" class="table-cell">{{ coupon.goodsType | formatGoodsType }}</el-col>
         <el-col :span="4" class="table-cell">{{ getTimeScope() }}</el-col>
-        <el-col :span="4" class="table-cell">{{ coupon.code }}</el-col>
+        <el-col :span="4" class="table-cell">{{ takenTotal }}</el-col>
         <el-col :span="4" class="table-cell">{{ coupon.total === 0 ? $t('promotion_coupon_detail.text.unlimited') : coupon.total }}</el-col>
       </el-row>
     </div>
@@ -81,10 +81,6 @@ const defaultTypeOptions = [
   {
     label: '注册赠券',
     value: 1
-  },
-  {
-    label: '兑换码',
-    value: 2
   }
 ]
 
@@ -96,10 +92,6 @@ const defaultUseStatusOptions = [
   {
     label: '已使用',
     value: 1
-  },
-  {
-    label: '已过期',
-    value: 2
   },
   {
     label: '已下架',
@@ -117,7 +109,8 @@ export default {
           return defaultTypeOptions[i].label
         }
       }
-      return ''
+      // 兑换码类型（2）已从管理界面移除，历史数据统一显示为通用领券
+      return '通用领券'
     },
     formatGoodsType(goodsType) {
       if (goodsType === 0) {
@@ -129,13 +122,13 @@ export default {
       }
     },
     formatStatus(status) {
-      if (status === 0) {
-        return '正常'
-      } else if (status === 1) {
-        return '已过期'
-      } else {
+      if (status === 2) {
         return '已下架'
+      } else if (this.coupon.total > 0 && this.takenTotal >= this.coupon.total) {
+        // 不再显示「已过期」：发行量领完时显示「优惠已领完」
+        return '优惠已领完'
       }
+      return '正常'
     },
     formatUseStatus(status) {
       if (status === 0) {
@@ -143,10 +136,10 @@ export default {
       } else if (status === 1) {
         return '已使用'
       } else if (status === 3) {
-        return '已过期'
-      } else {
         return '已下架'
       }
+      // 历史数据中的「已过期」(2) 不再展示该文案，统一显示为已失效
+      return '已失效'
     }
   },
   data() {
@@ -157,6 +150,8 @@ export default {
       list: [],
       total: 0,
       listLoading: true,
+      /* 该优惠券的领取总数（用于展示「优惠已领完」） */
+      takenTotal: 0,
       listQuery: {
         page: 1,
         limit: 20,
@@ -189,6 +184,10 @@ export default {
         .then(response => {
           this.list = response.data.data.list
           this.total = response.data.data.total
+          // 首屏加载时记录领取总数；带筛选条件时不覆盖
+          if (this.listQuery.userId === undefined && this.listQuery.status === undefined) {
+            this.takenTotal = response.data.data.total
+          }
           this.listLoading = false
         })
         .catch(() => {

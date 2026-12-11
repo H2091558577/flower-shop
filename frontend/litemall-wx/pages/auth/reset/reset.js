@@ -1,11 +1,14 @@
 var api = require('../../../config/api.js');
 var check = require('../../../utils/check.js');
+var util = require('../../../utils/util.js');
 
 var app = getApp();
 Page({
   data: {
     mobile: '',
-    code: '',
+    captchaCode: '',
+    captchaKey: '',
+    captchaUrl: '',
     password: '',
     confirmPassword: ''
   },
@@ -19,7 +22,7 @@ Page({
   },
   onShow: function() {
     // 页面显示
-
+    this.refreshCaptcha();
   },
   onHide: function() {
     // 页面隐藏
@@ -30,41 +33,35 @@ Page({
 
   },
 
-  sendCode: function() {
+  refreshCaptcha: function() {
     let that = this;
+    const captchaKey = 'captcha_' + Date.now();
     wx.request({
-      url: api.AuthRegisterCaptcha,
-      data: {
-        mobile: that.data.mobile
-      },
-      method: 'POST',
-      header: {
-        'content-type': 'application/json'
-      },
+      url: api.AuthCaptchaImage,
+      data: { key: captchaKey },
+      method: 'GET',
       success: function(res) {
-        if (res.data.errno == 0) {
-          wx.showModal({
-            title: '发送成功',
-            content: '验证码已发送',
-            showCancel: false
+        if (res.data && res.data.errno === 0 && res.data.data && res.data.data.base64) {
+          that.setData({
+            captchaKey: captchaKey,
+            captchaUrl: 'data:image/png;base64,' + res.data.data.base64
           });
         } else {
-          wx.showModal({
-            title: '错误信息',
-            content: res.data.errmsg,
-            showCancel: false
-          });
+          util.showErrorToast('验证码加载失败');
         }
+      },
+      fail: function() {
+        util.showErrorToast('验证码加载失败');
       }
     });
   },
   startReset: function() {
     var that = this;
 
-    if (this.data.mobile.length == 0 || this.data.code.length == 0) {
+    if (this.data.mobile.length == 0 || this.data.captchaCode.length == 0) {
       wx.showModal({
         title: '错误信息',
-        content: '手机号和验证码不能为空',
+        content: '手机号和图片验证码不能为空',
         showCancel: false
       });
       return false;
@@ -73,7 +70,7 @@ Page({
     if (this.data.password.length < 3) {
       wx.showModal({
         title: '错误信息',
-        content: '用户名和密码不得少于3位',
+        content: '密码不得少于3位',
         showCancel: false
       });
       return false;
@@ -92,7 +89,8 @@ Page({
       url: api.AuthReset,
       data: {
         mobile: that.data.mobile,
-        code: that.data.code,
+        captchaKey: that.data.captchaKey,
+        captchaCode: that.data.captchaCode,
         password: that.data.password
       },
       method: 'POST',
@@ -101,12 +99,23 @@ Page({
       },
       success: function(res) {
         if (res.data.errno == 0) {
-          wx.navigateBack();
+          wx.showToast({
+            title: '重置成功',
+            icon: 'success'
+          });
+          setTimeout(function() {
+            wx.navigateBack();
+          }, 1500);
         } else {
           wx.showModal({
             title: '密码重置失败',
             content: res.data.errmsg,
             showCancel: false
+          });
+          // 刷新验证码
+          that.refreshCaptcha();
+          that.setData({
+            captchaCode: ''
           });
         }
       }
@@ -130,10 +139,10 @@ Page({
       mobile: e.detail.value
     });
   },
-  bindCodeInput: function(e) {
+  bindCaptchaInput: function(e) {
 
     this.setData({
-      code: e.detail.value
+      captchaCode: e.detail.value
     });
   },
   clearInput: function(e) {
@@ -153,9 +162,9 @@ Page({
           mobile: ''
         });
         break;
-      case 'clear-code':
+      case 'clear-captcha':
         this.setData({
-          code: ''
+          captchaCode: ''
         });
         break;
     }

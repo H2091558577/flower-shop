@@ -25,6 +25,83 @@ public class OrderVo {
     private LocalDateTime payTime;
     private List<OrderGoodsVo> goodsVoList;
 
+    /**
+     * 团购标注信息（后台订单列表用）：
+     * 该订单参与的拼团编号、所属团购的成团人数等。非团购订单为 null。
+     */
+    private GrouponTag grouponTag;
+
+    public static class GrouponTag {
+        /** 拼团编号（开团记录自身的 id） */
+        private Integer teamId;
+        /** 该团当前有效参与人数 */
+        private Integer memberCount;
+        /** 成团需要的人数 */
+        private Integer needMembers;
+        /** 团状态：1进行中 2已成团 3已失败 */
+        private Integer status;
+        /** 是否同一团的其它订单（用于综合展示） */
+        private Boolean hasTeamMembers;
+        /** 同团成员订单号（不含本单，用于「综合在一起」展示） */
+        private java.util.List<String> teamOrderSns;
+
+        public java.util.List<String> getTeamOrderSns() {
+            return teamOrderSns;
+        }
+
+        public void setTeamOrderSns(java.util.List<String> teamOrderSns) {
+            this.teamOrderSns = teamOrderSns;
+        }
+
+        public Integer getTeamId() {
+            return teamId;
+        }
+
+        public void setTeamId(Integer teamId) {
+            this.teamId = teamId;
+        }
+
+        public Integer getMemberCount() {
+            return memberCount;
+        }
+
+        public void setMemberCount(Integer memberCount) {
+            this.memberCount = memberCount;
+        }
+
+        public Integer getNeedMembers() {
+            return needMembers;
+        }
+
+        public void setNeedMembers(Integer needMembers) {
+            this.needMembers = needMembers;
+        }
+
+        public Integer getStatus() {
+            return status;
+        }
+
+        public void setStatus(Integer status) {
+            this.status = status;
+        }
+
+        public Boolean getHasTeamMembers() {
+            return hasTeamMembers;
+        }
+
+        public void setHasTeamMembers(Boolean hasTeamMembers) {
+            this.hasTeamMembers = hasTeamMembers;
+        }
+    }
+
+    public GrouponTag getGrouponTag() {
+        return grouponTag;
+    }
+
+    public void setGrouponTag(GrouponTag grouponTag) {
+        this.grouponTag = grouponTag;
+    }
+
     public LocalDateTime getPayTime() {
         return payTime;
     }

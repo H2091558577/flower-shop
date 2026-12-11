@@ -37,12 +37,6 @@
         <div class="tips">
           <span> 超级管理员：admin123 / admin123</span>
         </div>
-        <div class="tips">
-          <span> 商城管理员：mall123 / mall123</span>
-        </div>
-        <div class="tips">
-          <span> 推广管理员：promotion123 / promotion123</span>
-        </div>
       </div>
     </el-form>
 

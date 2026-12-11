@@ -7,7 +7,8 @@
   <meta name="description" content="花语鲜花商城 —— 鲜花订购与管理系统网页版，同城2小时送达">
   <title>花语鲜花商城 · 鲜花订购与管理系统（网页版）</title>
   <link rel="icon" href="/flower/logo.png">
-  <link rel="stylesheet" href="css/app.css">
+  <!-- 静态资源带版本号：改了 app.js / app.css 只改这里，浏览器就不会拿旧缓存 -->
+  <link rel="stylesheet" href="css/app.css?v=20261130a">
 </head>
 <body>
   <header id="header" class="site-header"></header>
@@ -23,17 +24,20 @@
         <a href="#/about">花店介绍</a>
         <a href="#/about">配送说明</a>
         <a href="#/about">鲜花养护</a>
+        <a href="#/groupon">拼团专区</a>
         <a href="#/coupon">优惠券</a>
+        <a href="#/refund">退款说明</a>
       </div>
     </div>
-    <div class="footer-copy">Copyright © 2025 花语鲜花商城 · 广东交通职业技术学院软件技术专业毕业设计</div>
+    <div class="footer-copy">Copyright © 2025 花语鲜花商城</div>
   </footer>
 
   <nav id="mobile-nav" class="mobile-nav"></nav>
   <div id="toast" class="toast"></div>
   <div id="modal" class="modal-mask" hidden></div>
 
-  <script src="js/api.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/area.js?v=20261130a"></script>
+  <script src="js/api.js?v=20261130a"></script>
+  <script src="js/app.js?v=20261130a"></script>
 </body>
 </html>

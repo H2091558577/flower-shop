@@ -42,14 +42,15 @@ public class LitemallGrouponRulesService {
     }
 
     /**
-     * 查询某个商品关联的团购规则
+     * 查询某个商品关联的团购规则（只返回未到结束时间的有效规则）
      *
      * @param goodsId
      * @return
      */
     public List<LitemallGrouponRules> queryByGoodsId(Integer goodsId) {
         LitemallGrouponRulesExample example = new LitemallGrouponRulesExample();
-        example.or().andGoodsIdEqualTo(goodsId).andStatusEqualTo(GrouponConstant.RULE_STATUS_ON).andDeletedEqualTo(false);
+        example.or().andGoodsIdEqualTo(goodsId).andStatusEqualTo(GrouponConstant.RULE_STATUS_ON)
+                .andExpireTimeGreaterThan(LocalDateTime.now()).andDeletedEqualTo(false);
         return mapper.selectByExample(example);
     }
 
@@ -78,7 +79,10 @@ public class LitemallGrouponRulesService {
 
     public List<LitemallGrouponRules> queryList(Integer page, Integer limit, String sort, String order) {
         LitemallGrouponRulesExample example = new LitemallGrouponRulesExample();
-        example.or().andStatusEqualTo(GrouponConstant.RULE_STATUS_ON).andDeletedEqualTo(false);
+        // 只展示未到期、未下线的规则：到期时间一过，刷新页面即从客户端消失，
+        // 不用等后端延时任务把状态改成「到期下线」
+        example.or().andStatusEqualTo(GrouponConstant.RULE_STATUS_ON)
+                .andExpireTimeGreaterThan(LocalDateTime.now()).andDeletedEqualTo(false);
         example.setOrderByClause(sort + " " + order);
         PageHelper.startPage(page, limit);
         return mapper.selectByExample(example);

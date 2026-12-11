@@ -143,10 +143,15 @@ page {
   border-top: 1px solid #f4f4f4;
   font-size: 30rpx;
   color: #333;
+  /* 实付金额靠左，操作按钮靠右，一行放得下"确认收货 / 去付款 / 删除订单" */
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
 }
 
 .order .b .l {
-  float: left;
+  margin-right: auto;
+  white-space: nowrap;
 }
 
 .order .b .r {
@@ -154,7 +159,7 @@ page {
 }
 
 .order .b .btn {
-  margin-top: 19rpx;
+  margin-left: 16rpx;
   height: 64.5rpx;
   line-height: 64.5rpx;
   text-align: center;
@@ -163,4 +168,26 @@ page {
   font-size: 28rpx;
   color: #fff;
   background: #c2456a;
+  line-height: 64.5rpx;
+}
+
+.order .b .btn:not(.active) {
+  color: #999;
+  background: #f4f4f4;
+}
+
+/* 下单时间一行 */
+.order .h.time {
+  height: 56rpx;
+  line-height: 56rpx;
+  border-bottom: 1px solid #f4f4f4;
+  font-size: 24rpx;
+  color: #999;
+}
+
+/* 整张卡片可点进详情，但不能让文字带下划线 */
+.order-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
 }

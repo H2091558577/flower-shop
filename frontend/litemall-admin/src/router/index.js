@@ -542,47 +542,6 @@ export const asyncRoutes = [
     ]
   },
   {
-    path: 'external-link',
-    component: Layout,
-    redirect: 'noredirect',
-    alwaysShow: true,
-    name: 'externalLink',
-    meta: {
-      title: 'app.menu.external_link',
-      icon: 'link'
-    },
-    children: [
-      {
-        path: 'https://cloud.tencent.com/product/cos',
-        meta: { title: 'app.menu.external_link_tencent_cos', icon: 'link' }
-      },
-      {
-        path: 'https://cloud.tencent.com/product/sms',
-        meta: { title: 'app.menu.external_link_tencent_sms', icon: 'link' }
-      },
-      {
-        path: 'https://pay.weixin.qq.com/index.php/core/home/login',
-        meta: { title: 'app.menu.external_link_weixin_pay', icon: 'link' }
-      },
-      {
-        path: 'https://mpkf.weixin.qq.com/',
-        meta: { title: 'app.menu.external_link_weixin_mpkf', icon: 'link' }
-      },
-      {
-        path: 'https://www.alibabacloud.com/zh/product/oss',
-        meta: { title: 'app.menu.external_link_alibaba_oss', icon: 'link' }
-      },
-      {
-        path: 'https://www.qiniu.com/products/kodo',
-        meta: { title: 'app.menu.external_link_qiniu_kodo', icon: 'link' }
-      },
-      {
-        path: 'http://www.kdniao.com/api-track',
-        meta: { title: 'app.menu.external_link_kdniao_api', icon: 'link' }
-      }
-    ]
-  },
-  {
     path: '/profile',
     component: Layout,
     redirect: 'noredirect',

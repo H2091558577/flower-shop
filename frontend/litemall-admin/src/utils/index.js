@@ -36,8 +36,15 @@ export function parseTime(time, cFormat) {
 }
 
 // NOTE: 这里的缩略图只用于阿里云存储。
-// 开发者可以参考其他云存储的缩略图参数。
+// 本项目的图片存在数据库里（/wx/image/{id}）或本地（/flower/xxx.jpg），
+// 这两种地址加 OSS 参数没有意义，直接返回原地址即可。
 export function thumbnail(src) {
+  if (!src) {
+    return src
+  }
+  if (typeof src === 'string' && (src.indexOf('/wx/image/') === 0 || src.indexOf('/flower/') === 0)) {
+    return src
+  }
   return src + '?x-oss-process=image/resize,m_lfit,h_250,w_250'
 }
 

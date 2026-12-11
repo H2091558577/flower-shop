@@ -7,8 +7,9 @@
     	</view>
 
     	<view class="form-item">
-    		<input class="password" value="{{password}}" password bindinput="bindPasswordInput" placeholder="密码"/>
-        <van-icon class="clear" id="clear-password" wx:if="{{ password.length > 0 }}" name="close" catchtap="clearInput"/>      
+    		<input class="password" value="{{password}}" password="{{!showPassword}}" bindinput="bindPasswordInput" placeholder="密码"/>
+        <van-icon class="clear" id="clear-password" wx:if="{{ password.length > 0 }}" name="close" catchtap="clearInput"/>
+        <van-icon name="{{showPassword ? 'eye-o' : 'closed-eye'}}" class="eye-icon" catchtap="togglePassword"/>
     	</view>
 
 		 <!-- <view class="form-item-code" wx-if="{{loginErrorCount >= 3}}">

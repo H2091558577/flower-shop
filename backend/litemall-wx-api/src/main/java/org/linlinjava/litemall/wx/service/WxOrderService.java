@@ -10,6 +10,7 @@ import com.github.binarywang.wxpay.constant.WxPayConstants;
 import com.github.binarywang.wxpay.exception.WxPayException;
 import com.github.binarywang.wxpay.service.WxPayService;
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.linlinjava.litemall.core.express.ExpressService;
@@ -131,6 +132,17 @@ public class WxOrderService {
         List<LitemallOrder> orderList = orderService.queryByOrderStatus(userId, orderStatus, page, limit, sort, order);
 
         List<Map<String, Object>> orderVoList = new ArrayList<>(orderList.size());
+
+        // 一次性取回本页订单的团购记录，避免逐条 queryByOrderId 造成 N+1 查询
+        List<Integer> pageOrderIds = new ArrayList<>(orderList.size());
+        for (LitemallOrder o : orderList) {
+            pageOrderIds.add(o.getId());
+        }
+        Map<Integer, LitemallGroupon> grouponByOrder = new HashMap<>();
+        for (LitemallGroupon g : grouponService.queryByOrderIds(pageOrderIds)) {
+            grouponByOrder.put(g.getOrderId(), g);
+        }
+
         for (LitemallOrder o : orderList) {
             Map<String, Object> orderVo = new HashMap<>();
             orderVo.put("id", o.getId());
@@ -139,10 +151,32 @@ public class WxOrderService {
             orderVo.put("orderStatusText", OrderUtil.orderStatusText(o));
             orderVo.put("handleOption", OrderUtil.build(o));
             orderVo.put("aftersaleStatus", o.getAftersaleStatus());
+            // 退款信息：网页版订单列表与详情要显示退款金额、原因和申请时间
+            orderVo.put("refundAmount", o.getRefundAmount());
+            orderVo.put("refundType", o.getRefundType());
+            orderVo.put("refundContent", o.getRefundContent());
+            orderVo.put("refundTime", o.getRefundTime());
+            // 订单时间：列表页要显示下单时间，之前漏掉了，导致订单列表的时间空白
+            orderVo.put("addTime", o.getAddTime());
+            orderVo.put("payTime", o.getPayTime());
+            orderVo.put("shipTime", o.getShipTime());
+            orderVo.put("confirmTime", o.getConfirmTime());
 
-            LitemallGroupon groupon = grouponService.queryByOrderId(o.getId());
+            LitemallGroupon groupon = grouponByOrder.get(o.getId());
             if (groupon != null) {
                 orderVo.put("isGroupin", true);
+                // 拼团订单要展示成团进度，这里把规则一并带出（人数、剩余时间）
+                LitemallGrouponRules rules = grouponRulesService.findById(groupon.getRulesId());
+                if (rules != null) {
+                    Integer linkId = groupon.getGrouponId() != null && groupon.getGrouponId() > 0
+                            ? groupon.getGrouponId() : groupon.getId();
+                    orderVo.put("grouponRulesId", rules.getId());
+                    orderVo.put("grouponLinkId", linkId);
+                    orderVo.put("grouponNeedCount", rules.getDiscountMember());
+                    orderVo.put("grouponJoinedCount", grouponService.countGroupon(linkId) + 1);
+                    orderVo.put("grouponExpireTime", rules.getExpireTime());
+                    orderVo.put("grouponStatus", groupon.getStatus());
+                }
             } else {
                 orderVo.put("isGroupin", false);
             }
@@ -192,6 +226,12 @@ public class WxOrderService {
         orderVo.put("orderSn", order.getOrderSn());
         orderVo.put("message", order.getMessage());
         orderVo.put("addTime", order.getAddTime());
+        // 支付、发货、收货、完成时间：详情页要按时间轴展示，之前没有返回，
+        // 前端只能显示下单时间，看起来"时间对不上"
+        orderVo.put("payTime", order.getPayTime());
+        orderVo.put("shipTime", order.getShipTime());
+        orderVo.put("confirmTime", order.getConfirmTime());
+        orderVo.put("endTime", order.getEndTime());
         orderVo.put("consignee", order.getConsignee());
         orderVo.put("mobile", order.getMobile());
         orderVo.put("address", order.getAddress());
@@ -202,6 +242,11 @@ public class WxOrderService {
         orderVo.put("orderStatusText", OrderUtil.orderStatusText(order));
         orderVo.put("handleOption", OrderUtil.build(order));
         orderVo.put("aftersaleStatus", order.getAftersaleStatus());
+        // 退款信息：申请退款后详情页要显示金额、原因与时间
+        orderVo.put("refundAmount", order.getRefundAmount());
+        orderVo.put("refundType", order.getRefundType());
+        orderVo.put("refundContent", order.getRefundContent());
+        orderVo.put("refundTime", order.getRefundTime());
         orderVo.put("expCode", order.getShipChannel());
         orderVo.put("expName", expressService.getVendorName(order.getShipChannel()));
         orderVo.put("expNo", order.getShipSn());
@@ -271,6 +316,11 @@ public class WxOrderService {
             if (rules.getStatus().equals(GrouponConstant.RULE_STATUS_DOWN_EXPIRE)) {
                 return ResponseUtil.fail(GROUPON_EXPIRED, "团购已过期!");
             }
+            // 按到期时间实时拦截：即使后端延时任务还没把状态改成「到期下线」，
+            // 过了结束时间也不允许再下单（刷新页面后立即生效）
+            if (rules.getExpireTime() != null && rules.getExpireTime().isBefore(LocalDateTime.now())) {
+                return ResponseUtil.fail(GROUPON_EXPIRED, "团购已过期!");
+            }
             //团购规则已经下线
             if (rules.getStatus().equals(GrouponConstant.RULE_STATUS_DOWN_ADMIN)) {
                 return ResponseUtil.fail(GROUPON_OFFLINE, "团购已下线!");
@@ -323,7 +373,12 @@ public class WxOrderService {
         if (cartId.equals(0)) {
             checkedGoodsList = cartService.queryByUidAndChecked(userId);
         } else {
-            LitemallCart cart = cartService.findById(cartId);
+            // 必须按当前用户过滤：否则拿到别人的 cartId 就能把对方购物车里的
+            // 货品按对方的价格下单（与 /wx/cart/checkout 的处理保持一致）
+            LitemallCart cart = cartService.findById(userId, cartId);
+            if (cart == null) {
+                return ResponseUtil.badArgumentValue();
+            }
             checkedGoodsList = new ArrayList<>(1);
             checkedGoodsList.add(cart);
         }
@@ -781,34 +836,8 @@ public class WxOrderService {
             return WxPayNotifyResponse.fail("更新数据已失效");
         }
 
-        //  支付成功，有团购信息，更新团购信息
-        LitemallGroupon groupon = grouponService.queryByOrderId(order.getId());
-        if (groupon != null) {
-            LitemallGrouponRules grouponRules = grouponRulesService.findById(groupon.getRulesId());
-
-            //仅当发起者才创建分享图片
-            if (groupon.getGrouponId() == 0) {
-                String url = qCodeService.createGrouponShareImage(grouponRules.getGoodsName(), grouponRules.getPicUrl(), groupon);
-                groupon.setShareUrl(url);
-            }
-            groupon.setStatus(GrouponConstant.STATUS_ON);
-            if (grouponService.updateById(groupon) == 0) {
-                return WxPayNotifyResponse.fail("更新数据已失效");
-            }
-
-
-            List<LitemallGroupon> grouponList = grouponService.queryJoinRecord(groupon.getGrouponId());
-            if (groupon.getGrouponId() != 0 && (grouponList.size() >= grouponRules.getDiscountMember() - 1)) {
-                for (LitemallGroupon grouponActivity : grouponList) {
-                    grouponActivity.setStatus(GrouponConstant.STATUS_SUCCEED);
-                    grouponService.updateById(grouponActivity);
-                }
-
-                LitemallGroupon grouponSource = grouponService.queryById(groupon.getGrouponId());
-                grouponSource.setStatus(GrouponConstant.STATUS_SUCCEED);
-                grouponService.updateById(grouponSource);
-            }
-        }
+        //  支付成功，有团购信息，更新团购信息（与模拟支付共用同一套同步逻辑，带空值防护）
+        updateGrouponAfterPay(order);
 
         //TODO 发送邮件和短信通知，这里采用异步发送
         // 订单支付成功以后，会发送短信给用户，以及发送邮件给管理员
@@ -851,20 +880,119 @@ public class WxOrderService {
 
         OrderHandleOption handleOption = OrderUtil.build(order);
         if (!handleOption.isRefund()) {
-            return ResponseUtil.fail(ORDER_INVALID_OPERATION, "订单不能取消");
+            return ResponseUtil.fail(ORDER_INVALID_OPERATION, "当前订单不能申请退款");
         }
 
-        // 设置订单申请退款状态
+        String reason = JacksonUtil.parseString(body, "reason");
+
+        // 设置订单申请退款状态，同时把退款金额 / 类型 / 原因 / 申请时间落到订单上。
+        // NOTE
+        // 演示环境没有微信支付商户号（/wx/order/mockpay 是模拟支付），因此这里的「退款」
+        // 同样是模拟的：置为「退款中」并记录申请信息，由管理后台「订单管理 → 退款」
+        // 或「售后管理 → 退款」完成实际打款并把订单改为「已退款」。
+        // 接入真实微信支付时，应在此调用 wxPayService.refund(...) 成功后再改状态。
+        BigDecimal refundAmount = order.getActualPrice();
         order.setOrderStatus(OrderUtil.STATUS_REFUND);
+        order.setRefundAmount(refundAmount);
+        order.setRefundType("SIMULATE");
+        order.setRefundContent(StringUtils.isEmpty(reason) ? "用户申请退款" : reason);
+        order.setRefundTime(LocalDateTime.now());
         if (orderService.updateWithOptimisticLocker(order) == 0) {
             return ResponseUtil.updatedDateExpired();
+        }
+
+        // 团购订单：退款后这一席不再计入成团人数，避免已退款的订单一直占着名额，
+        // 导致整团永远凑不满、也永远不会被超时任务关闭。
+        LitemallGroupon groupon = grouponService.queryByOrderId(orderId);
+        if (groupon != null) {
+            closeGroupon(groupon);
         }
 
         //TODO 发送邮件和短信通知，这里采用异步发送
         // 有用户申请退款，邮件通知运营人员
         notifyService.notifyMail("退款申请", order.toString());
 
-        return ResponseUtil.ok();
+        Map<String, Object> data = new HashMap<>();
+        data.put("orderId", orderId);
+        data.put("refundAmount", refundAmount);
+        return ResponseUtil.ok(data);
+    }
+
+    /**
+     * 退款成功后的收尾处理：回补库存、返还优惠券、作废团购席位。
+     * <p>
+     * 管理后台的「订单退款」「售后退款」在模拟支付 / 模拟退款场景下会回调这里
+     * （见 RefundHooks），保证用户端申请退款后，后台打款能把库存和券还回去。
+     *
+     * @param orderId 已完成退款的订单ID
+     */
+    public void handleRefunded(Integer orderId) {
+        if (orderId == null) {
+            return;
+        }
+        LitemallOrder order = orderService.findById(orderId);
+        if (order == null) {
+            return;
+        }
+
+        // 回补库存（与 AdminOrderService.refund 的行为保持一致）
+        List<LitemallOrderGoods> orderGoodsList = orderGoodsService.queryByOid(orderId);
+        for (LitemallOrderGoods orderGoods : orderGoodsList) {
+            productService.addStock(orderGoods.getProductId(), orderGoods.getNumber());
+        }
+
+        // 返还优惠券
+        releaseCoupon(orderId);
+
+        closeOrderGroupon(orderId);
+    }
+
+    /**
+     * 只作废该订单占用的拼团席位。
+     * <p>
+     * 后台的订单退款 / 售后退款已经自己回补过库存和优惠券，
+     * 若再走 {@link #handleRefunded} 会把库存加两遍，所以这里单独拆出来。
+     *
+     * @param orderId 已退款的订单ID
+     */
+    public void closeOrderGroupon(Integer orderId) {
+        if (orderId == null) {
+            return;
+        }
+        LitemallGroupon groupon = grouponService.queryByOrderId(orderId);
+        if (groupon != null) {
+            closeGroupon(groupon);
+        }
+    }
+
+    /**
+     * 团购记录作废（订单退款 / 售后退款成功时调用）
+     * <p>
+     * 1. 参团记录置为 STATUS_FAIL，不再计入 countGroupon / queryJoinRecord，
+     *    这样同一个团还能继续接受别人加入；
+     * 2. 团长自己的订单退款后这个团已经没人能成团了，直接结束，
+     *    否则它会一直挂在「正在拼团」里等人加入。
+     */
+    private void closeGroupon(LitemallGroupon groupon) {
+        groupon.setStatus(GrouponConstant.STATUS_FAIL);
+        grouponService.updateById(groupon);
+
+        Integer linkId = groupon.getGrouponId() != null && groupon.getGrouponId() > 0
+                ? groupon.getGrouponId() : groupon.getId();
+        LitemallGroupon source = grouponService.queryById(linkId);
+        if (source == null || !GrouponConstant.STATUS_ON.equals(source.getStatus())) {
+            return;
+        }
+
+        List<LitemallGroupon> joins = grouponService.queryJoinRecord(linkId);
+        if (source.getId().equals(groupon.getId()) || joins.isEmpty()) {
+            source.setStatus(GrouponConstant.STATUS_FAIL);
+            grouponService.updateById(source);
+            for (LitemallGroupon join : joins) {
+                join.setStatus(GrouponConstant.STATUS_FAIL);
+                grouponService.updateById(join);
+            }
+        }
     }
 
     /**
@@ -921,6 +1049,7 @@ public class WxOrderService {
      * @param body   订单信息，{ orderId：xxx }
      * @return 订单操作结果
      */
+    @Transactional
     public Object mockPay(Integer userId, String body) {
         if (userId == null) {
             return ResponseUtil.unlogin();
@@ -953,7 +1082,51 @@ public class WxOrderService {
         // 取消订单超时未支付任务
         taskService.removeTask(new OrderUnpaidTask(order.getId()));
 
+        // 支付成功后同步团购状态：记录从「待支付/未成团」变成「开团中」，
+        // 满员则整团置为「成团」。否则「我的拼团」永远查不到记录，
+        // 商品详情 / 拼团专区也看不到这个团。
+        updateGrouponAfterPay(order);
+
         return ResponseUtil.ok();
+    }
+
+    /**
+     * 订单支付成功后同步团购状态（模拟支付与真实支付回调共用）
+     *
+     * @param order 已支付订单
+     */
+    private void updateGrouponAfterPay(LitemallOrder order) {
+        LitemallGroupon groupon = grouponService.queryByOrderId(order.getId());
+        if (groupon == null) {
+            return;
+        }
+        LitemallGrouponRules grouponRules = grouponRulesService.findById(groupon.getRulesId());
+        if (grouponRules == null) {
+            return;
+        }
+
+        // 发起者需要分享图：演示环境没有小程序码服务，直接用商品图兜底
+        if (groupon.getGrouponId() == 0 && (groupon.getShareUrl() == null || groupon.getShareUrl().isEmpty())) {
+            groupon.setShareUrl(grouponRules.getPicUrl());
+        }
+        groupon.setStatus(GrouponConstant.STATUS_ON);
+        grouponService.updateById(groupon);
+
+        // 有人参团且人数已满，整团置为成团
+        if (groupon.getGrouponId() != 0) {
+            List<LitemallGroupon> grouponList = grouponService.queryJoinRecord(groupon.getGrouponId());
+            if (grouponList.size() >= grouponRules.getDiscountMember() - 1) {
+                for (LitemallGroupon grouponActivity : grouponList) {
+                    grouponActivity.setStatus(GrouponConstant.STATUS_SUCCEED);
+                    grouponService.updateById(grouponActivity);
+                }
+                LitemallGroupon grouponSource = grouponService.queryById(groupon.getGrouponId());
+                if (grouponSource != null) {
+                    grouponSource.setStatus(GrouponConstant.STATUS_SUCCEED);
+                    grouponService.updateById(grouponSource);
+                }
+            }
+        }
     }
 
     /**
@@ -1021,6 +1194,163 @@ public class WxOrderService {
     }
 
     /**
+     * 我的评价列表
+     * <p>
+     * 按「已收货订单」组织，逐条商品给出是否已评价、已发表的评价内容。
+     * 网页版客户端的「待评价 / 我的评价」页面用它替代小程序的独立页面。
+     *
+     * @param userId   用户ID
+     * @param showType 0 全部（含待评价与已评价）；1 仅待评价；2 仅已评价
+     * @param page     分页页数（按订单分页）
+     * @param limit    分页大小
+     * @return 评价列表
+     */
+    public Object myComments(Integer userId, Integer showType, Integer page, Integer limit) {
+        if (userId == null) {
+            return ResponseUtil.unlogin();
+        }
+        if (showType == null) {
+            showType = 0;
+        }
+        if (page == null || page < 1) {
+            page = 1;
+        }
+        if (limit == null || limit < 1) {
+            limit = 10;
+        }
+
+        List<LitemallOrder> receivedOrders = orderService.queryReceived(userId, 500);
+        List<Integer> receivedIds = new ArrayList<>(receivedOrders.size());
+        for (LitemallOrder o : receivedOrders) {
+            receivedIds.add(o.getId());
+        }
+
+        // showType=1/2 的过滤条件落在「本订单是否已评价」上，必须先定位订单ID再分页；
+        // 否则 PageHelper 先按订单分页、内存里再过滤，会出现 total 有值但当前页为空。
+        // 判定依据是订单维度的评价记录（order_id），不再拿商品ID去猜。
+        List<Integer> commentedOrderIds = commentService.queryCommentedOrderIds(userId, receivedIds);
+        List<Integer> targetIds;
+        if (showType == 1) {
+            targetIds = orderGoodsService.queryOrderIdsByCommented(receivedIds, true, commentedOrderIds);
+        } else if (showType == 2) {
+            targetIds = orderGoodsService.queryOrderIdsByCommented(receivedIds, false, commentedOrderIds);
+        } else {
+            targetIds = receivedIds;
+        }
+        if (targetIds.isEmpty()) {
+            return ResponseUtil.okList(new ArrayList<>(), new ArrayList<LitemallOrder>());
+        }
+
+        List<LitemallOrder> orderList = orderService.queryReceivedByIds(userId, targetIds, page, limit, "add_time", "desc");
+        if (orderList.isEmpty()) {
+            return ResponseUtil.okList(new ArrayList<>(), orderList);
+        }
+
+        List<Integer> orderIds = new ArrayList<>(orderList.size());
+        for (LitemallOrder o : orderList) {
+            orderIds.add(o.getId());
+        }
+        List<LitemallOrderGoods> allGoods = orderGoodsService.queryByOrderIds(orderIds);
+        Map<Integer, List<LitemallOrderGoods>> goodsByOrder = new HashMap<>();
+        List<Integer> goodsIds = new ArrayList<>();
+        for (LitemallOrderGoods og : allGoods) {
+            List<LitemallOrderGoods> bucket = goodsByOrder.get(og.getOrderId());
+            if (bucket == null) {
+                bucket = new ArrayList<>();
+                goodsByOrder.put(og.getOrderId(), bucket);
+            }
+            bucket.add(og);
+            if (og.getGoodsId() != null && !goodsIds.contains(og.getGoodsId())) {
+                goodsIds.add(og.getGoodsId());
+            }
+        }
+        // 评价以订单为主体，不再按商品统计评价数（那会引入商品维度的误判），
+        // 直接按本页订单ID批量取回评价即可。
+        Map<Integer, LitemallComment> commentByOrder = new HashMap<>();
+        List<LitemallComment> orderComments = commentService.queryByOrderIds(orderIds);
+        if (orderComments != null) {
+            for (LitemallComment c : orderComments) {
+                if (c == null || c.getOrderId() == null) {
+                    continue;
+                }
+                // add_time 倒序，保留每单最新的一条
+                if (!commentByOrder.containsKey(c.getOrderId())) {
+                    commentByOrder.put(c.getOrderId(), c);
+                }
+            }
+        }
+
+        List<Map<String, Object>> voList = new ArrayList<>();
+        for (LitemallOrder o : orderList) {
+            List<LitemallOrderGoods> ogList = goodsByOrder.get(o.getId());
+            if (ogList == null || ogList.isEmpty()) {
+                continue;
+            }
+            LitemallComment existing = commentByOrder.get(o.getId());
+            // 订单里任一商品挂着评价、或本单已有评价记录，即视为该订单已评价
+            boolean orderCommented = existing != null;
+            if (!orderCommented) {
+                for (LitemallOrderGoods og : ogList) {
+                    if (og.getComment() != null && og.getComment() > 0) {
+                        orderCommented = true;
+                        break;
+                    }
+                }
+            }
+
+            List<Map<String, Object>> items = new ArrayList<>(ogList.size());
+            for (LitemallOrderGoods og : ogList) {
+                Map<String, Object> item = new HashMap<>();
+                item.put("orderGoodsId", og.getId());
+                item.put("goodsId", og.getGoodsId());
+                item.put("goodsName", og.getGoodsName());
+                item.put("picUrl", og.getPicUrl());
+                item.put("number", og.getNumber());
+                item.put("price", og.getPrice());
+                item.put("specifications", og.getSpecifications());
+                items.add(item);
+            }
+
+            int pending = orderCommented ? 0 : 1;
+            int done = orderCommented ? 1 : 0;
+
+            if (showType == 1 && pending == 0) {
+                continue;
+            }
+            if (showType == 2 && done == 0) {
+                continue;
+            }
+
+            Map<String, Object> vo = new HashMap<>();
+            vo.put("orderId", o.getId());
+            vo.put("orderSn", o.getOrderSn());
+            vo.put("addTime", o.getAddTime());
+            vo.put("confirmTime", o.getConfirmTime());
+            vo.put("actualPrice", o.getActualPrice());
+            vo.put("orderStatusText", OrderUtil.orderStatusText(o));
+            vo.put("handleOption", OrderUtil.build(o));
+            vo.put("pendingCount", pending);
+            vo.put("commentedCount", done);
+            // 整单一条评价：已评价时把内容、评分、时间带出来，前端不再按商品分别显示
+            vo.put("commented", orderCommented);
+            if (existing != null) {
+                Map<String, Object> cm = new HashMap<>();
+                cm.put("id", existing.getId());
+                cm.put("star", existing.getStar());
+                cm.put("content", existing.getContent());
+                cm.put("addTime", existing.getAddTime());
+                cm.put("adminContent", existing.getAdminContent());
+                cm.put("picUrls", existing.getPicUrls());
+                vo.put("comment", cm);
+            }
+            vo.put("goodsList", items);
+            voList.add(vo);
+        }
+
+        return ResponseUtil.okList(voList, orderList);
+    }
+
+    /**
      * 评价订单商品
      * <p>
      * 确认商品收货或者系统自动确认商品收货后7天内可以评价，过期不能评价。
@@ -1034,31 +1364,49 @@ public class WxOrderService {
             return ResponseUtil.unlogin();
         }
 
+        // 评价以「订单」为主体：一笔订单一条评价，覆盖订单里的全部鲜花。
+        // 兼容旧入口：仍接受 orderGoodsId（前端从某个商品点进来），据此反查它所属的订单。
+        Integer orderId = JacksonUtil.parseInteger(body, "orderId");
         Integer orderGoodsId = JacksonUtil.parseInteger(body, "orderGoodsId");
-        if (orderGoodsId == null) {
+        if (orderId == null && orderGoodsId != null) {
+            LitemallOrderGoods probe = orderGoodsService.findById(orderGoodsId);
+            if (probe == null) {
+                return ResponseUtil.badArgumentValue();
+            }
+            orderId = probe.getOrderId();
+        }
+        if (orderId == null) {
             return ResponseUtil.badArgument();
         }
-        LitemallOrderGoods orderGoods = orderGoodsService.findById(orderGoodsId);
-        if (orderGoods == null) {
-            return ResponseUtil.badArgumentValue();
-        }
-        Integer orderId = orderGoods.getOrderId();
+
         LitemallOrder order = orderService.findById(userId, orderId);
         if (order == null) {
             return ResponseUtil.badArgumentValue();
         }
         if (!OrderUtil.isConfirmStatus(order) && !OrderUtil.isAutoConfirmStatus(order)) {
-            return ResponseUtil.fail(ORDER_INVALID_OPERATION, "当前商品不能评价");
+            return ResponseUtil.fail(ORDER_INVALID_OPERATION, "该订单不能评价");
         }
         if (!order.getUserId().equals(userId)) {
-            return ResponseUtil.fail(ORDER_INVALID, "当前商品不属于用户");
+            return ResponseUtil.fail(ORDER_INVALID, "该订单不属于当前用户");
         }
-        Integer commentId = orderGoods.getComment();
-        if (commentId == -1) {
-            return ResponseUtil.fail(ORDER_COMMENT_EXPIRED, "当前商品评价时间已经过期");
+
+        List<LitemallOrderGoods> orderGoodsList = orderGoodsService.queryByOid(orderId);
+        if (orderGoodsList.isEmpty()) {
+            return ResponseUtil.badArgumentValue();
         }
-        if (commentId != 0) {
-            return ResponseUtil.fail(ORDER_COMMENTED, "订单商品已评价");
+
+        // 一个订单只能评价一次：任一商品已挂过评价，或订单上已有归属本单的评价记录。
+        for (LitemallOrderGoods og : orderGoodsList) {
+            Integer c = og.getComment();
+            if (c != null && c > 0) {
+                return ResponseUtil.fail(ORDER_COMMENTED, "该订单已评价");
+            }
+            if (c != null && c == -1) {
+                return ResponseUtil.fail(ORDER_COMMENT_EXPIRED, "该订单评价时间已经过期");
+            }
+        }
+        if (commentService.countByOrder(orderId) > 0) {
+            return ResponseUtil.fail(ORDER_COMMENTED, "该订单已评价");
         }
 
         String content = JacksonUtil.parseString(body, "content");
@@ -1072,30 +1420,37 @@ public class WxOrderService {
             picUrls = new ArrayList<>(0);
         }
 
-        // 1. 创建评价
+        // 1. 创建一条订单评价
+        // NOTE
+        // type=0 且 value_id 取订单里的第一件商品，是为了让鲜花详情页仍能按商品聚合出评价；
+        // 真正的评价主体是 order_id，一个订单只会有这一条记录。
         LitemallComment comment = new LitemallComment();
         comment.setUserId(userId);
         comment.setType((byte) 0);
-        comment.setValueId(orderGoods.getGoodsId());
+        comment.setValueId(orderGoodsList.get(0).getGoodsId());
+        comment.setOrderId(orderId);
         comment.setStar(star.shortValue());
         comment.setContent(content);
         comment.setHasPicture(hasPicture);
         comment.setPicUrls(picUrls.toArray(new String[]{}));
         commentService.save(comment);
 
-        // 2. 更新订单商品的评价列表
-        orderGoods.setComment(comment.getId());
-        orderGoodsService.updateById(orderGoods);
-
-        // 3. 更新订单中未评价的订单商品可评价数量
-        Short commentCount = order.getComments();
-        if (commentCount > 0) {
-            commentCount--;
+        // 2. 把这条评价回填到订单下的全部商品，表示整单已评价
+        for (LitemallOrderGoods og : orderGoodsList) {
+            og.setComment(comment.getId());
+            orderGoodsService.updateById(og);
         }
-        order.setComments(commentCount);
-        orderService.updateWithOptimisticLocker(order);
 
-        return ResponseUtil.ok();
+        // 3. 订单的待评价数量清零
+        order.setComments((short) 0);
+        if (orderService.updateWithOptimisticLocker(order) == 0) {
+            return ResponseUtil.updatedDateExpired();
+        }
+
+        Map<String, Object> data = new HashMap<>();
+        data.put("commentId", comment.getId());
+        data.put("orderId", orderId);
+        return ResponseUtil.ok(data);
     }
 
     /**

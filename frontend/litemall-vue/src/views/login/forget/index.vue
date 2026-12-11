@@ -3,7 +3,8 @@
 		<md-field
 			v-model="mobile"
 			icon="mobile"
-			placeholder="请输入手机号"/>
+			placeholder="请输入手机号"
+			maxlength="11"/>
 
 		<md-field
 			v-model="code"

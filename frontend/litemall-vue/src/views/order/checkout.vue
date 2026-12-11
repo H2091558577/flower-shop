@@ -1,8 +1,8 @@
 <template>
 <div class="order">
   <van-cell-group>
-      <van-cell v-if="checkedAddress" isLink @click="goAddressList()" title="收货地址">
-      <div slot="label">
+      <van-cell isLink @click="goAddressList()" :title="checkedAddress ? '收货地址' : '选择收货地址'" :class="{'no-address': !checkedAddress}">
+      <div slot="label" v-if="checkedAddress">
         <div>
          <span>{{ checkedAddress.name }} </span>
          <span>{{ checkedAddress.tel }} </span>
@@ -10,6 +10,9 @@
       <div>
         {{ checkedAddress.addressDetail }}
       </div>
+      </div>
+      <div slot="default" v-if="!checkedAddress" class="address-tip">
+        点击选择收货地址
       </div>
     </van-cell>
   </van-cell-group>
@@ -241,5 +244,12 @@ export default {
 <style lang="scss" scoped>
 .order-coupon {
   margin-top: 10px;
+}
+.no-address {
+  background-color: #fff7e6;
+}
+.address-tip {
+  color: #ff6600;
+  font-size: 14px;
 }
 </style>

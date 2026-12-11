@@ -91,7 +91,11 @@ litemall:
     local:
       storagePath: storage
       # 这个地方应该是wx模块的WxStorageController的fetch方法对应的地址
-      address: http://localhost:8080/wx/storage/fetch/
+      # 注意：一定要用相对路径（不要写成 http://localhost:8080/...）：
+      #   1）本项目实际跑在 8081（8080 被占用），写死 8080 会导致后台上传的图片全部 404，
+      #      表现为"鲜花编辑里改了图片，保存后还是不显示/改不了"；
+      #   2）写成相对路径后，换 IP、换端口访问都能正常显示。
+      address: /wx/storage/fetch/
     # 阿里云对象存储配置信息
     aliyun:
       endpoint: oss-cn-shenzhen.aliyuncs.com

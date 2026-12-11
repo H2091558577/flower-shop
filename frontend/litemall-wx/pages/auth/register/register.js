@@ -1,4 +1,5 @@
 var api = require('../../../config/api.js');
+var util = require('../../../utils/util.js');
 var check = require('../../../utils/check.js');
 
 var app = getApp();
@@ -8,117 +9,52 @@ Page({
     password: '',
     confirmPassword: '',
     mobile: '',
-    code: ''
+    submitting: false
   },
   onLoad: function(options) {
     // 页面初始化 options为页面跳转所带来的参数
-    // 页面渲染完成
-
   },
   onReady: function() {
 
   },
   onShow: function() {
-    // 页面显示
 
   },
   onHide: function() {
-    // 页面隐藏
 
   },
   onUnload: function() {
-    // 页面关闭
 
-  },
-  sendCode: function() {
-    let that = this;
-
-    if (this.data.mobile.length == 0) {
-      wx.showModal({
-        title: '错误信息',
-        content: '手机号不能为空',
-        showCancel: false
-      });
-      return false;
-    }
-
-    wx.request({
-      url: api.AuthRegisterCaptcha,
-      data: {
-        mobile: that.data.mobile
-      },
-      method: 'POST',
-      header: {
-        'content-type': 'application/json'
-      },
-      success: function(res) {
-        if (res.data.errno == 0) {
-          wx.showModal({
-            title: '发送成功',
-            content: '验证码已发送',
-            showCancel: false
-          });
-        } else {
-          wx.showModal({
-            title: '错误信息',
-            content: res.data.errmsg,
-            showCancel: false
-          });
-        }
-      }
-    });
-  },
-  requestRegister: function(wxCode) {
-    let that = this;
-    wx.request({
-      url: api.AuthRegister,
-      data: {
-        username: that.data.username,
-        password: that.data.password,
-        mobile: that.data.mobile,
-        code: that.data.code,
-        wxCode: wxCode
-      },
-      method: 'POST',
-      header: {
-        'content-type': 'application/json'
-      },
-      success: function(res) {
-        if (res.data.errno == 0) {
-          app.globalData.hasLogin = true;
-          wx.setStorageSync('userInfo', res.data.data.userInfo);
-          wx.setStorage({
-            key: "token",
-            data: res.data.data.token,
-            success: function() {
-              wx.switchTab({
-                url: '/pages/ucenter/index/index'
-              });
-            }
-          });
-        } else {
-          wx.showModal({
-            title: '错误信息',
-            content: res.data.errmsg,
-            showCancel: false
-          });
-        }
-      }
-    });
   },
   startRegister: function() {
     var that = this;
+    if (that.data.submitting) {
+      return false;
+    }
 
-    if (this.data.password.length < 6 || this.data.username.length < 6) {
+    var username = (that.data.username || '').trim();
+    var password = that.data.password || '';
+    var mobile = (that.data.mobile || '').trim();
+
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) {
       wx.showModal({
         title: '错误信息',
-        content: '用户名和密码不得少于6位',
+        content: '账号需要 3-20 位字母、数字或下划线',
         showCancel: false
       });
       return false;
     }
 
-    if (this.data.password != this.data.confirmPassword) {
+    if (password.length < 6 || password.length > 20) {
+      wx.showModal({
+        title: '错误信息',
+        content: '密码长度需要 6-20 位',
+        showCancel: false
+      });
+      return false;
+    }
+
+    if (password != that.data.confirmPassword) {
       wx.showModal({
         title: '错误信息',
         content: '确认密码不一致',
@@ -127,27 +63,60 @@ Page({
       return false;
     }
 
-    if (this.data.mobile.length == 0 || this.data.code.length == 0) {
+    // 手机号选填，填了就必须合法
+    if (mobile.length > 0 && !check.isValidPhone(mobile)) {
       wx.showModal({
         title: '错误信息',
-        content: '手机号和验证码不能为空',
+        content: '手机号格式不对，请填 11 位手机号',
         showCancel: false
       });
       return false;
     }
 
-    wx.login({
-      success: function(res) {
-        if (!res.code) {
-          wx.showModal({
-            title: '错误信息',
-            content: '注册失败',
-            showCancel: false
-          });
-        }
+    that.setData({
+      submitting: true
+    });
 
-        that.requestRegister(res.code);
+    // 演示环境没有短信服务，注册不再需要验证码，走免验证码注册接口
+    util.request(api.AuthRegisterSimple, {
+      username: username,
+      password: password,
+      nickname: username,
+      mobile: mobile
+    }, 'POST').then(function(res) {
+      that.setData({
+        submitting: false
+      });
+      if (res.errno == 0) {
+        app.globalData.hasLogin = true;
+        wx.setStorageSync('userInfo', res.data.userInfo);
+        wx.setStorageSync('token', res.data.token);
+        wx.showToast({
+          title: '注册成功',
+          icon: 'success',
+          duration: 1000
+        });
+        setTimeout(function() {
+          wx.switchTab({
+            url: '/pages/ucenter/index/index'
+          });
+        }, 800);
+      } else {
+        wx.showModal({
+          title: '错误信息',
+          content: res.errmsg,
+          showCancel: false
+        });
       }
+    }).catch(function() {
+      that.setData({
+        submitting: false
+      });
+      wx.showModal({
+        title: '错误信息',
+        content: '网络异常，注册失败',
+        showCancel: false
+      });
     });
   },
   bindUsernameInput: function(e) {
@@ -174,12 +143,6 @@ Page({
       mobile: e.detail.value
     });
   },
-  bindCodeInput: function(e) {
-
-    this.setData({
-      code: e.detail.value
-    });
-  },
   clearInput: function(e) {
     switch (e.currentTarget.id) {
       case 'clear-username':
@@ -200,11 +163,6 @@ Page({
       case 'clear-mobile':
         this.setData({
           mobile: ''
-        });
-        break;
-      case 'clear-code':
-        this.setData({
-          code: ''
         });
         break;
     }

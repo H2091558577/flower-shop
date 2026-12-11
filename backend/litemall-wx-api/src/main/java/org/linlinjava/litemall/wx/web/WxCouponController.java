@@ -85,6 +85,10 @@ public class WxCouponController {
             return ResponseUtil.unlogin();
         }
 
+        // 先把已经超过有效期的券刷成"已过期"状态，
+        // 否则用户明明已经用完/过期，我的优惠券里还显示有一张可用的券
+        couponUserService.expireCoupons(userId);
+
         List<LitemallCouponUser> couponUserList = couponUserService.queryList(userId, null, status, page, limit, sort, order);
         List<CouponVo> couponVoList = change(couponUserList);
         return ResponseUtil.okList(couponVoList, couponUserList);
@@ -95,6 +99,9 @@ public class WxCouponController {
         for(LitemallCouponUser couponUser : couponList){
             Integer couponId = couponUser.getCouponId();
             LitemallCoupon coupon = couponService.findById(couponId);
+            if (coupon == null) {
+                continue;
+            }
             CouponVo couponVo = new CouponVo();
             couponVo.setId(couponUser.getId());
             couponVo.setCid(coupon.getId());
@@ -105,6 +112,12 @@ public class WxCouponController {
             couponVo.setDiscount(coupon.getDiscount());
             couponVo.setStartTime(couponUser.getStartTime());
             couponVo.setEndTime(couponUser.getEndTime());
+            // 券状态（0 可用 / 1 已使用 / 2 已过期 / 3 已失效），前端要区分展示
+            couponVo.setStatus(couponUser.getStatus());
+            LocalDateTime now = LocalDateTime.now();
+            // 「已过期」只看是否超过有效期；尚未生效的券不能算过期
+            boolean expired = couponUser.getEndTime() != null && now.isAfter(couponUser.getEndTime());
+            couponVo.setExpired(expired);
 
             couponVoList.add(couponVo);
         }

@@ -12,6 +12,7 @@
 				label="新手机号"
 				v-model="mobile"
 				placeholder="请输入新手机号"
+				maxlength="11"
 				/>
 
 			<van-field

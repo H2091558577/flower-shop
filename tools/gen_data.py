@@ -8,7 +8,7 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "backend", "litemall-db", "sql", "flower_data.sql")
-IMG = "http://localhost:8081/flower/"
+IMG = "/flower/"
 
 PWD_123456 = "$2a$10$.iKVZqdS6BGf5wzm5eAWOukQRMmwao26inEJi2SkSp.e5upUNlcVS"
 NOW = "2025-06-01 10:00:00"

@@ -37,7 +37,8 @@ public class CouponJob {
 
         List<LitemallCoupon> couponList = couponService.queryExpired();
         for (LitemallCoupon coupon : couponList) {
-            coupon.setStatus(CouponConstant.STATUS_EXPIRED);
+            // 后台已不再使用「已过期」状态：到期的优惠券直接下架（status=2）
+            coupon.setStatus(CouponConstant.STATUS_OUT);
             couponService.updateById(coupon);
         }
 

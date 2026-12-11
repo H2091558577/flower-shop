@@ -18,7 +18,10 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import javax.validation.constraints.NotNull;
+import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/admin/coupon")
@@ -40,7 +43,27 @@ public class AdminCouponController {
                        @Sort @RequestParam(defaultValue = "add_time") String sort,
                        @Order @RequestParam(defaultValue = "desc") String order) {
         List<LitemallCoupon> couponList = couponService.querySelective(name, type, status, page, limit, sort, order);
-        return ResponseUtil.okList(couponList);
+        // 附带每个优惠券的已领取数量，后台列表据此显示「优惠已领完」
+        Map<String, Object> data = new HashMap<>();
+        data.put("list", couponList);
+        if (couponList instanceof com.github.pagehelper.Page) {
+            com.github.pagehelper.Page<?> paged = (com.github.pagehelper.Page<?>) couponList;
+            data.put("total", paged.getTotal());
+            data.put("page", paged.getPageNum());
+            data.put("limit", paged.getPageSize());
+            data.put("pages", paged.getPages());
+        } else {
+            data.put("total", couponList.size());
+            data.put("page", 1);
+            data.put("limit", couponList.size());
+            data.put("pages", 1);
+        }
+        Map<Integer, Integer> takenMap = new HashMap<>();
+        for (LitemallCoupon coupon : couponList) {
+            takenMap.put(coupon.getId(), couponService.countTaken(coupon.getId()));
+        }
+        data.put("takenMap", takenMap);
+        return ResponseUtil.ok(data);
     }
 
     @RequiresPermissions("admin:coupon:listuser")
@@ -57,9 +80,34 @@ public class AdminCouponController {
     }
 
     private Object validate(LitemallCoupon coupon) {
-        String name = coupon.getName();
-        if (StringUtils.isEmpty(name)) {
-            return ResponseUtil.badArgument();
+        // 上下架等局部更新只带 id + status，不要求重新提交名称
+        boolean partial = StringUtils.isEmpty(coupon.getName())
+                && (coupon.getStatus() != null || coupon.getType() != null);
+        if (!partial) {
+            String name = coupon.getName();
+            if (StringUtils.isEmpty(name)) {
+                return ResponseUtil.badArgument();
+            }
+        }
+        // 数值字段不允许负数
+        if (coupon.getMin() != null && coupon.getMin().compareTo(BigDecimal.ZERO) < 0) {
+            return ResponseUtil.fail(401, "最低消费不能为负数");
+        }
+        if (coupon.getDiscount() != null && coupon.getDiscount().compareTo(BigDecimal.ZERO) < 0) {
+            return ResponseUtil.fail(401, "满减金额不能为负数");
+        }
+        if (coupon.getLimit() != null && coupon.getLimit() < 0) {
+            return ResponseUtil.fail(401, "每人限领数量不能为负数");
+        }
+        if (coupon.getTotal() != null && coupon.getTotal() < 0) {
+            return ResponseUtil.fail(401, "优惠券数量不能为负数");
+        }
+        // 兑换码类型已从管理界面移除，状态只允许 正常(0)/已下架(2)，不再使用已过期(1)
+        if (coupon.getStatus() != null && coupon.getStatus() != 0 && coupon.getStatus() != 2) {
+            return ResponseUtil.fail(401, "优惠券状态不合法");
+        }
+        if (coupon.getDays() != null && coupon.getDays() < 0) {
+            return ResponseUtil.fail(401, "有效天数不能为负数");
         }
         return null;
     }
@@ -73,11 +121,11 @@ public class AdminCouponController {
             return error;
         }
 
-        // 如果是兑换码类型，则这里需要生存一个兑换码
-        if (coupon.getType().equals(CouponConstant.TYPE_CODE)) {
-            String code = couponService.generateCode();
-            coupon.setCode(code);
+        // 兑换码类型已从管理界面移除：不再自动生成兑换码，统一按通用领券处理
+        if (CouponConstant.TYPE_CODE.equals(coupon.getType())) {
+            coupon.setType(CouponConstant.TYPE_COMMON);
         }
+        coupon.setCode(null);
 
         couponService.add(coupon);
         return ResponseUtil.ok(coupon);

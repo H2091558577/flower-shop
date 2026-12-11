@@ -60,7 +60,8 @@
                             <goal>copy-resources</goal>
                         </goals>
                         <configuration>
-                            <outputDirectory>${basedir}/target/classes/static</outputDirectory>
+                            <!-- 管理后台部署在 /admin/ 子路径（首页给网页版商城） -->
+                            <outputDirectory>${basedir}/target/classes/static/admin</outputDirectory>
                             <resources>
                                 <resource>
                                     <directory>${project.basedir}/../../frontend/litemall-admin/dist</directory>
@@ -83,7 +84,7 @@
                             </resources>
                         </configuration>
                     </execution>
-                    <!-- 网页版客户端：frontend/flower-web -> 静态资源 /web/ -->
+                    <!-- 网页版客户端：frontend/flower-web -> 站点根路径 /（首页） -->
                     <execution>
                         <id>copy-resources-flower-web</id>
                         <phase>validate</phase>
@@ -91,7 +92,7 @@
                             <goal>copy-resources</goal>
                         </goals>
                         <configuration>
-                            <outputDirectory>${basedir}/target/classes/static/web</outputDirectory>
+                            <outputDirectory>${basedir}/target/classes/static</outputDirectory>
                             <resources>
                                 <resource>
                                     <directory>${project.basedir}/../../frontend/flower-web</directory>

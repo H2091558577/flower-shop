@@ -1,6 +1,8 @@
 package org.linlinjava.litemall.wx.dto;
 
 public class UserInfo {
+    /** 登录账号（username），与昵称 nickName 不是一回事 */
+    private String username;
     private String nickName;
     private String avatarUrl;
     private String country;
@@ -8,6 +10,14 @@ public class UserInfo {
     private String city;
     private String language;
     private Byte gender;
+
+    public String getUsername() {
+        return username;
+    }
+
+    public void setUsername(String username) {
+        this.username = username;
+    }
 
     public String getCountry() {
         return country;

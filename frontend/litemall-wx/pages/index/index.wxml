@@ -67,6 +67,11 @@
                 </view>
             </view>
         </view>
+        <view class="groupon-entry">
+            <navigator url="/pages/groupon/grouponList/grouponList" class="groupon-entry-link">
+                <text class="groupon-entry-text">查看正在进行的拼团，去参团 ></text>
+            </navigator>
+        </view>
         <view class="b">
             <view class="item" wx:for="{{groupons}}" wx:for-index="index" wx:for-item="item" wx:key="id">
                 <navigator url="/pages/goods/goods?id={{item.id}}">

@@ -181,6 +181,23 @@ public class WxOrderController {
     }
 
     /**
+     * 我的评价列表（待评价 / 已评价）
+     *
+     * @param userId   用户ID
+     * @param showType 0 全部，1 仅待评价，2 仅已评价
+     * @param page     分页页数
+     * @param limit    分页大小
+     * @return 评价列表
+     */
+    @GetMapping("mycomment")
+    public Object myComment(@LoginUser Integer userId,
+                            @RequestParam(defaultValue = "0") Integer showType,
+                            @RequestParam(defaultValue = "1") Integer page,
+                            @RequestParam(defaultValue = "10") Integer limit) {
+        return wxOrderService.myComments(userId, showType, page, limit);
+    }
+
+    /**
      * 评价订单商品
      *
      * @param userId 用户ID

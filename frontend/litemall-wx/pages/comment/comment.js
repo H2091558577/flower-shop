@@ -57,6 +57,17 @@ Page({
       }
     });
   },
+  // 点击买家评价照片：全屏预览
+  previewCommentImage: function(event) {
+    let src = event.currentTarget.dataset.src;
+    if (!src) {
+      return;
+    }
+    wx.previewImage({
+      current: src,
+      urls: [src]
+    });
+  },
   onLoad: function(options) {
     // 页面初始化 options为页面跳转所带来的参数
     this.setData({

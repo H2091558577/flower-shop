@@ -4,7 +4,8 @@
 		<md-field
 			v-model="mobile"
 			icon="mobile"
-			placeholder="请输入手机号"/>
+			placeholder="请输入手机号"
+			maxlength="11"/>
 
 		<div class="register_submit">
 			<van-button size="large" type="danger" @click="submitCode">下一步</van-button>

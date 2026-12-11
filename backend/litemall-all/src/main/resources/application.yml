@@ -7,6 +7,12 @@ spring:
     multipart:
       max-file-size: 20MB
       max-request-size: 20MB
+  # 静态资源（网页版 js/css、管理后台 dist）一律要求浏览器回源校验：
+  # 否则改完前端后，用户浏览器可能还拿着旧 app.js，表现为"改了半天没反应"。
+  resources:
+    cache:
+      cachecontrol:
+        no-cache: true
 
 server:
   port: 8081

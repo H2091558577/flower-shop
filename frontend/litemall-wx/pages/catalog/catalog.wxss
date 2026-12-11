@@ -4,12 +4,12 @@ page {
 
 .container {
   background: #f9f9f9;
-  height: 100%;
   width: 100%;
   display: flex;
   flex-direction: column;
 }
 
+/* ---------------- 顶部搜索 ---------------- */
 .search {
   height: 88rpx;
   width: 100%;
@@ -23,7 +23,7 @@ page {
   width: 690rpx;
   height: 56rpx;
   background: #ededed;
-  border-radius: 8rpx;
+  border-radius: 28rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -31,82 +31,100 @@ page {
 
 .search .van-icon-search {
   line-height: 56rpx;
+  color: #999;
 }
 
 .search .txt {
   height: 42rpx;
   line-height: 42rpx;
-  color: #666;
+  color: #999;
   padding-left: 10rpx;
-  font-size: 30rpx;
+  font-size: 26rpx;
 }
 
+/* ---------------- 主体：左树 + 右列表 ---------------- */
 .catalog {
-  flex: 1;
   width: 100%;
   background: #fff;
   display: flex;
+  align-items: flex-start;
   border-top: 1px solid #fafafa;
 }
 
+/* 左侧比原来加宽，用来放「大分类 + 缩进的小分类」；跟随页面滚动吸顶 */
 .catalog .nav {
-  width: 162rpx;
-  height: 100%;
+  width: 210rpx;
+  flex: none;
+  background: #faf7f8;
+  position: sticky;
+  top: 0;
+  max-height: 100vh;
+  overflow-y: auto;
 }
 
 .catalog .nav .item {
-  text-align: center;
-  line-height: 90rpx;
-  width: 162rpx;
-  height: 90rpx;
+  line-height: 76rpx;
+  min-height: 76rpx;
+  width: 210rpx;
+  padding: 0 12rpx 0 18rpx;
   color: #333;
-  font-size: 28rpx;
-  border-left: 6rpx solid #fff;
+  font-size: 26rpx;
+  border-left: 6rpx solid transparent;
+  box-sizing: border-box;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.catalog .nav .item.all {
+  font-weight: 600;
+}
+
+.catalog .nav .item.l1 {
+  margin-top: 6rpx;
+  font-weight: 600;
+  color: #2b2b2b;
 }
 
 .catalog .nav .item.active {
   color: #c2456a;
-  font-size: 36rpx;
+  background: #fff;
   border-left: 6rpx solid #c2456a;
 }
 
-.catalog .cate {
-  border-left: 1px solid #fafafa;
+/* 小分类：缩进、字号略小 */
+.catalog .nav .sub {
+  line-height: 62rpx;
+  min-height: 62rpx;
+  width: 210rpx;
+  padding: 0 12rpx 0 40rpx;
+  color: #7c6b72;
+  font-size: 24rpx;
+  border-left: 6rpx solid transparent;
+  box-sizing: border-box;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.catalog .nav .sub.active {
+  color: #c2456a;
+  background: #fff;
+  border-left: 6rpx solid #c2456a;
+  font-weight: 600;
+}
+
+/* ---------------- 右侧花列表 ---------------- */
+.catalog .main {
+  border-left: 1px solid #f2ecee;
   flex: 1;
-  height: 100%;
-  padding: 0 30rpx 0 30rpx;
-}
-
-.banner {
-  display: block;
-  height: 222rpx;
-  width: 100%;
-  position: relative;
-}
-
-.banner .image {
-  position: absolute;
-  top: 30rpx;
-  left: 0;
-  border-radius: 4rpx;
-  height: 192rpx;
-  width: 100%;
-}
-
-.banner .txt {
-  position: absolute;
-  top: 30rpx;
-  text-align: center;
-  color: #fff;
-  font-size: 28rpx;
-  left: 0;
-  height: 192rpx;
-  line-height: 192rpx;
-  width: 100%;
+  min-width: 0;
+  padding: 0 20rpx 20rpx 20rpx;
+  box-sizing: border-box;
 }
 
 .catalog .hd {
-  height: 108rpx;
+  height: 88rpx;
   width: 100%;
   display: flex;
   justify-content: center;
@@ -114,47 +132,112 @@ page {
 }
 
 .catalog .hd .txt {
-  font-size: 24rpx;
+  font-size: 26rpx;
   text-align: center;
-  color: #333;
-  padding: 0 10rpx;
+  color: #c2456a;
+  padding: 0 14rpx;
   width: auto;
 }
 
 .catalog .hd .line {
   width: 40rpx;
   height: 1px;
-  background: #d9d9d9;
+  background: #e6dfe2;
 }
 
-.catalog .bd {
-  height: auto;
-  width: 100%;
+.catalog .count {
+  text-align: right;
+  font-size: 22rpx;
+  color: #999;
+  padding-bottom: 10rpx;
+}
+
+/* 两列卡片，和网页版一样直接展示鲜花 */
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.cell {
+  position: relative;
+  width: 238rpx;
+  margin-bottom: 20rpx;
+  background: #fff;
+  border: 1px solid #f4eef0;
+  border-radius: 12rpx;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.cell .pic {
+  width: 238rpx;
+  height: 238rpx;
+  display: block;
+  background: #faf7f8;
+}
+
+.cell .name {
+  font-size: 26rpx;
+  color: #333;
+  line-height: 34rpx;
+  height: 68rpx;
+  padding: 10rpx 12rpx 0;
   overflow: hidden;
 }
 
-.catalog .bd .item {
-  display: block;
-  float: left;
-  height: 216rpx;
-  width: 144rpx;
-  margin-right: 34rpx;
+.cell .brief {
+  font-size: 22rpx;
+  color: #999;
+  line-height: 30rpx;
+  height: 30rpx;
+  padding: 0 12rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.catalog .bd .item.last {
-  margin-right: 0;
+.cell .price {
+  display: flex;
+  align-items: baseline;
+  padding: 8rpx 12rpx 12rpx;
 }
 
-.catalog .bd .item .icon {
-  height: 144rpx;
-  width: 144rpx;
+.cell .price .now {
+  color: #c2456a;
+  font-size: 28rpx;
+  font-weight: 600;
 }
 
-.catalog .bd .item .txt {
-  display: block;
+.cell .price .old {
+  color: #bbb;
+  font-size: 22rpx;
+  text-decoration: line-through;
+  margin-left: 8rpx;
+}
+
+.cell .tag {
+  position: absolute;
+  left: 10rpx;
+  top: 10rpx;
+  font-size: 20rpx;
+  color: #fff;
+  padding: 2rpx 12rpx;
+  border-radius: 16rpx;
+}
+
+.cell .tag.new {
+  background: #c2456a;
+}
+
+.cell .tag.hot {
+  background: #e08a3c;
+}
+
+.tip {
+  width: 100%;
   text-align: center;
+  color: #999;
   font-size: 24rpx;
-  color: #333;
-  height: 72rpx;
-  width: 144rpx;
+  padding: 30rpx 0 40rpx;
 }

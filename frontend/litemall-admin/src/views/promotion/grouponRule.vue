@@ -32,11 +32,13 @@
 
       <el-table-column align="center" :label="$t('promotion_groupon_rule.table.discount')" prop="discount" />
 
-      <el-table-column align="center" :label="$t('promotion_groupon_rule.table.discount_member')" prop="discountMember" />
+      <el-table-column align="center" label="团购要求">
+        <template slot-scope="scope">{{ scope.row.discountMember }}人</template>
+      </el-table-column>
 
       <el-table-column align="center" :label="$t('promotion_groupon_rule.table.status')" prop="status">
         <template slot-scope="scope">
-          <el-tag :type="scope.row.status === 0 ? 'success' : 'error' ">{{ statusMap[scope.row.status] }}</el-tag>
+          <el-tag :type="displayStatus(scope.row) === '正常' ? 'success' : 'error'">{{ displayStatus(scope.row) }}</el-tag>
         </template>
       </el-table-column>
 
@@ -65,10 +67,12 @@
           <el-input v-model="dataForm.goodsId" />
         </el-form-item>
         <el-form-item :label="$t('promotion_groupon_rule.form.discount')" prop="discount">
-          <el-input v-model="dataForm.discount" />
+          <!-- 团购优惠金额不能为负数 -->
+          <el-input-number v-model="dataForm.discount" :min="0" :max="999999" :precision="2" :controls="false" placeholder="0.00" style="width: 100%" />
         </el-form-item>
         <el-form-item :label="$t('promotion_groupon_rule.form.discount_member')" prop="discountMember">
-          <el-input v-model="dataForm.discountMember" />
+          <!-- 团购人数要求：最低 2 人，不允许负数 -->
+          <el-input-number v-model="dataForm.discountMember" :min="2" :max="9999" :precision="0" :step="1" style="width: 100%" />
         </el-form-item>
         <el-form-item :label="$t('promotion_groupon_rule.form.expire_time')" prop="expireTime">
           <el-date-picker
@@ -119,8 +123,8 @@ export default {
       dataForm: {
         id: undefined,
         goodsId: '',
-        discount: '',
-        discountMember: '',
+        discount: 0,
+        discountMember: 2,
         expireTime: undefined
       },
       dialogFormVisible: false,
@@ -134,18 +138,70 @@ export default {
         '到期下线',
         '提前下线'
       ],
+      /* 当前时间戳：用于列表实时判断「到期下线」，不用等后端定时任务跑完才显示 */
+      now: Date.now(),
       rules: {
         goodsId: [{ required: true, message: '商品不能为空', trigger: 'blur' }],
-        discount: [{ required: true, message: '团购折扣不能为空', trigger: 'blur' }],
-        discountMember: [{ required: true, message: '团购人数不能为空', trigger: 'blur' }],
+        discount: [
+          { required: true, message: '团购折扣不能为空', trigger: 'blur' },
+          {
+            validator: (rule, value, callback) => {
+              if (value === '' || value === null || value === undefined || isNaN(Number(value))) {
+                callback(new Error('团购优惠必须是数字'))
+              } else if (Number(value) < 0) {
+                callback(new Error('团购优惠不能为负数'))
+              } else {
+                callback()
+              }
+            },
+            trigger: 'blur'
+          }
+        ],
+        discountMember: [
+          { required: true, message: '团购人数不能为空', trigger: 'blur' },
+          {
+            validator: (rule, value, callback) => {
+              if (value === '' || value === null || value === undefined || isNaN(Number(value))) {
+                callback(new Error('团购人数必须是数字'))
+              } else if (Number(value) < 0) {
+                callback(new Error('团购人数不能为负数'))
+              } else if (Math.floor(Number(value)) !== Number(value)) {
+                callback(new Error('团购人数必须是整数'))
+              } else if (Number(value) < 2) {
+                callback(new Error('团购人数最低为2人'))
+              } else {
+                callback()
+              }
+            },
+            trigger: 'blur'
+          }
+        ],
         expireTime: [{ required: true, message: '过期时间不能为空', trigger: 'blur' }]
       }
     }
   },
   created() {
     this.getList()
+    // 每秒刷新一次当前时间，让「到期下线」状态到点即时变化（仅前端展示）
+    this.timer = setInterval(() => {
+      this.now = Date.now()
+    }, 1000)
+  },
+  beforeDestroy() {
+    if (this.timer) {
+      clearInterval(this.timer)
+      this.timer = null
+    }
   },
   methods: {
+    /* 状态展示：数据库还没被定时任务改成「到期下线」时，
+       只要已过结束时间，列表直接显示「到期下线」（刷新即可见） */
+    displayStatus(row) {
+      if (row.status === 0 && row.expireTime && new Date(String(row.expireTime).replace(/-/g, '/')).getTime() <= this.now) {
+        return '到期下线'
+      }
+      return this.statusMap[row.status]
+    },
     getList() {
       this.listLoading = true
       listGroupon(this.listQuery).then(response => {
@@ -166,8 +222,8 @@ export default {
       this.dataForm = {
         id: undefined,
         goodsId: '',
-        discount: '',
-        discountMember: '',
+        discount: 0,
+        discountMember: 2,
         expireTime: undefined
       }
     },
@@ -182,6 +238,9 @@ export default {
     createData() {
       this.$refs['dataForm'].validate((valid) => {
         if (valid) {
+          // 数值兜底：优惠不能为负数，人数最低 2 人
+          this.dataForm.discount = Math.max(0, Number(this.dataForm.discount) || 0)
+          this.dataForm.discountMember = Math.max(2, Math.floor(Number(this.dataForm.discountMember) || 2))
           publishGroupon(this.dataForm).then(response => {
             this.list.unshift(response.data.data)
             this.dialogFormVisible = false
@@ -200,6 +259,9 @@ export default {
     },
     handleUpdate(row) {
       this.dataForm = Object.assign({}, row)
+      // el-input-number 需要数值类型，历史数据可能是字符串
+      this.dataForm.discount = Number(this.dataForm.discount) || 0
+      this.dataForm.discountMember = Math.max(2, Math.floor(Number(this.dataForm.discountMember) || 2))
       this.dialogStatus = 'update'
       this.dialogFormVisible = true
       this.$nextTick(() => {
@@ -209,6 +271,9 @@ export default {
     updateData() {
       this.$refs['dataForm'].validate((valid) => {
         if (valid) {
+          // 数值兜底：优惠不能为负数，人数最低 2 人
+          this.dataForm.discount = Math.max(0, Number(this.dataForm.discount) || 0)
+          this.dataForm.discountMember = Math.max(2, Math.floor(Number(this.dataForm.discountMember) || 2))
           editGroupon(this.dataForm).then(() => {
             for (const v of this.list) {
               if (v.id === this.dataForm.id) {
@@ -222,6 +287,8 @@ export default {
               title: '成功',
               message: '更新团购规则成功'
             })
+            // 重新拉取列表并重建过期延时任务，保证修改后的结束时间即时生效
+            this.getList()
           }).catch(response => {
             this.$notify.error({
               title: '失败',

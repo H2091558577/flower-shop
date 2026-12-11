@@ -10,12 +10,17 @@
       <el-select v-model="listQuery.orderStatusArray" multiple style="width: 200px" class="filter-item" :placeholder="$t('mall_order.placeholder.filter_order_status')">
         <el-option v-for="(key, value) in statusMap" :key="key" :label="key" :value="value" />
       </el-select>
+      <!-- 只看团购订单 / 普通订单 -->
+      <el-select v-model="grouponFilter" clearable style="width: 140px" class="filter-item" placeholder="订单类型">
+        <el-option label="团购订单" value="groupon" />
+        <el-option label="普通订单" value="normal" />
+      </el-select>
       <el-button v-permission="['GET /admin/order/list']" class="filter-item" type="primary" icon="el-icon-search" @click="handleFilter">{{ $t('app.button.search') }}</el-button>
       <el-button :loading="downloadLoading" class="filter-item" type="primary" icon="el-icon-download" @click="handleDownload">{{ $t('app.button.download') }}</el-button>
     </div>
 
     <!-- 查询结果 -->
-    <el-table v-loading="listLoading" :data="list" :element-loading-text="$t('app.message.list_loading')" border fit highlight-current-row>
+    <el-table v-loading="listLoading" :data="filteredGrouponList" :element-loading-text="$t('app.message.list_loading')" border fit highlight-current-row row-key="id">
 
       <el-table-column type="expand">
         <template slot-scope="props">
@@ -42,7 +47,18 @@
         </template>
       </el-table-column>
 
-      <el-table-column align="center" min-width="120" :label="$t('mall_order.table.order_sn')" prop="orderSn" />
+      <el-table-column align="center" min-width="120" :label="$t('mall_order.table.order_sn')" prop="orderSn">
+        <template slot-scope="scope">
+          <div>{{ scope.row.orderSn }}</div>
+          <!-- 同一拼团的成员订单统一标注为团购订单，并带上拼团编号 -->
+          <el-tag v-if="scope.row.grouponTag" type="warning" size="mini" style="margin-top:2px;">
+            团购订单 · 团{{ scope.row.grouponTag.teamId }}（{{ grouponTeamText(scope.row.grouponTag) }}）
+          </el-tag>
+          <div v-if="scope.row.grouponTag && scope.row.grouponTag.teamOrderSns && scope.row.grouponTag.teamOrderSns.length" class="sub" style="font-size:11px;color:#99a9bf;margin-top:2px;">
+            同团：{{ scope.row.grouponTag.teamOrderSns.join('、') }}
+          </div>
+        </template>
+      </el-table-column>
 
       <el-table-column align="center" :label="$t('mall_order.table.avatar')" width="80">
         <template slot-scope="scope">
@@ -114,6 +130,22 @@
           </el-form-item>
           <el-form-item :label="$t('mall_order.form.detail_user_nickname')">
             <span>{{ orderDetail.user.nickname }}</span>
+          </el-form-item>
+          <!-- 团购订单：综合展示整个拼团及其成员订单 -->
+          <el-form-item v-if="orderDetail.grouponTag" label="团购信息">
+            <el-tag type="warning">团购订单 · 团{{ orderDetail.grouponTag.teamId }}（{{ detailTeamText() }}）</el-tag>
+            <el-table v-if="orderDetail.teammates && orderDetail.teammates.length" :data="orderDetail.teammates" border size="mini" style="margin-top:8px;">
+              <el-table-column label="同团成员订单号" prop="orderSn" min-width="150" />
+              <el-table-column label="收货人" prop="consignee" width="90" />
+              <el-table-column label="联系电话" prop="mobile" width="120" />
+              <el-table-column label="实付金额" width="90">
+                <template slot-scope="scope">{{ scope.row.actualPrice }} 元</template>
+              </el-table-column>
+              <el-table-column label="订单状态" width="100">
+                <template slot-scope="scope">{{ scope.row.orderStatus | orderStatusFilter }}</template>
+              </el-table-column>
+              <el-table-column label="下单时间" prop="addTime" min-width="140" />
+            </el-table>
           </el-form-item>
           <el-form-item :label="$t('mall_order.form.detail_message')">
             <span>{{ orderDetail.order.message }}</span>
@@ -359,7 +391,9 @@ export default {
       orderDetail: {
         order: {},
         user: {},
-        orderGoods: []
+        orderGoods: [],
+        grouponTag: null,
+        teammates: []
       },
       shipForm: {
         orderId: undefined,
@@ -381,7 +415,20 @@ export default {
       },
       refundDialogVisible: false,
       downloadLoading: false,
-      channels: []
+      channels: [],
+      /* 订单类型筛选：groupon=只看团购订单，normal=只看普通订单，空=全部 */
+      grouponFilter: undefined
+    }
+  },
+  computed: {
+    filteredGrouponList() {
+      if (this.grouponFilter === 'groupon') {
+        return this.list.filter(row => !!row.grouponTag)
+      }
+      if (this.grouponFilter === 'normal') {
+        return this.list.filter(row => !row.grouponTag)
+      }
+      return this.list
     }
   },
   created() {
@@ -390,6 +437,30 @@ export default {
   },
   methods: {
     checkPermission,
+    /* 团购标注文案：进行中 x/y · 已成团 · 已失败 */
+    grouponTeamText(tag) {
+      if (tag.status === 2) {
+        return '已成团' + (tag.memberCount ? '·' + tag.memberCount + '人' : '')
+      }
+      if (tag.status === 3) {
+        return '成团失败'
+      }
+      // status 0/1（未支付/进行中）或无状态时，按人数进度展示
+      const need = tag.needMembers || '?'
+      return (tag.memberCount || '?') + '/' + need + '人'
+    },
+    detailTeamText() {
+      const t = this.orderDetail.grouponTag
+      if (!t) {
+        return ''
+      }
+      let text = this.grouponTeamText(t)
+      const mates = (this.orderDetail.teammates || []).length
+      if (mates > 0) {
+        text += ' · 同团另有' + mates + '单'
+      }
+      return text
+    },
     getList() {
       this.listLoading = true
       if (this.listQuery.timeArray && this.listQuery.timeArray.length === 2) {
@@ -435,7 +506,8 @@ export default {
     },
     handleDetail(row) {
       detailOrder(row.id).then(response => {
-        this.orderDetail = response.data.data
+        // 重置旧数据，避免上一单的团购信息残留
+        this.orderDetail = Object.assign({ order: {}, user: {}, orderGoods: [], grouponTag: null, teammates: [] }, response.data.data)
       })
       this.orderDialogVisible = true
     },

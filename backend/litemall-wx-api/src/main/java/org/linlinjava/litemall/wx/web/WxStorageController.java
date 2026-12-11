@@ -6,6 +6,7 @@ import org.linlinjava.litemall.core.storage.StorageService;
 import org.linlinjava.litemall.core.util.CharUtil;
 import org.linlinjava.litemall.core.util.ResponseUtil;
 import org.linlinjava.litemall.db.domain.LitemallStorage;
+import org.linlinjava.litemall.db.service.LitemallImageService;
 import org.linlinjava.litemall.db.service.LitemallStorageService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
@@ -33,6 +34,8 @@ public class WxStorageController {
     private StorageService storageService;
     @Autowired
     private LitemallStorageService litemallStorageService;
+    @Autowired
+    private LitemallImageService imageService;
 
     private String generateKey(String originalFilename) {
         int index = originalFilename.lastIndexOf('.');
@@ -53,7 +56,15 @@ public class WxStorageController {
     @PostMapping("/upload")
     public Object upload(@RequestParam("file") MultipartFile file) throws IOException {
         String originalFilename = file.getOriginalFilename();
-        LitemallStorage litemallStorage = storageService.store(file.getInputStream(), file.getSize(), file.getContentType(), originalFilename);
+        byte[] bytes = file.getBytes();
+        LitemallStorage litemallStorage = storageService.store(new java.io.ByteArrayInputStream(bytes), bytes.length,
+                file.getContentType(), originalFilename);
+        // 图片本体同时存进数据库，返回 /wx/image/{id}，避免依赖磁盘目录和端口
+        String url = imageService.saveAndGetUrl(originalFilename, bytes, file.getContentType());
+        if (url != null) {
+            litemallStorage.setUrl(url);
+            litemallStorageService.update(litemallStorage);
+        }
         return ResponseUtil.ok(litemallStorage);
     }
 

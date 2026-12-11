@@ -105,6 +105,22 @@ page {
   height: 24rpx;
 }
 
+.condition .receive-btn {
+  margin-left: 30rpx;
+  height: 48rpx;
+  line-height: 48rpx;
+  padding: 0 26rpx;
+  border-radius: 24rpx;
+  background: #c2456a;
+  color: #fff;
+  font-size: 24rpx;
+}
+
+.condition .receive-btn.received {
+  background: #b9b9b9;
+  color: #fff;
+}
+
 
 .page {
   width: 750rpx;

@@ -23,24 +23,33 @@
   </view>
 
   <view class="orders">
-    <navigator url="../orderDetail/orderDetail?id={{item.id}}" class="order" open-type="redirect" wx:for="{{orderList}}" wx:key="id">
-      <view class="h">
-        <view class="l">订单编号：{{item.orderSn}}</view>
-        <view class="r">{{item.orderStatusText}}</view>
-      </view>
-      <view class="goods" wx:for="{{item.goodsList}}" wx:key="id" wx:for-item="gitem">
-        <view class="img">
-          <image src="{{gitem.picUrl}}"></image>
+    <view class="order" wx:for="{{orderList}}" wx:key="id">
+      <navigator url="../orderDetail/orderDetail?id={{item.id}}" class="order-link" open-type="navigate">
+        <view class="h">
+          <view class="l">订单编号：{{item.orderSn}}</view>
+          <view class="r">{{item.orderStatusText}}</view>
         </view>
-        <view class="info">
-          <text class="name">{{gitem.goodsName}}</text>
-          <text class="number">共{{gitem.number}}件鲜花</text>
+        <view class="h time">
+          <view class="l">下单时间：{{item.addTime}}</view>
         </view>
-        <view class="status"></view>
-      </view>
+        <view class="goods" wx:for="{{item.goodsList}}" wx:key="id" wx:for-item="gitem">
+          <view class="img">
+            <image src="{{gitem.picUrl}}"></image>
+          </view>
+          <view class="info">
+            <text class="name">{{gitem.goodsName}}</text>
+            <text class="number">共{{gitem.number}}件鲜花</text>
+          </view>
+          <view class="status"></view>
+        </view>
+      </navigator>
       <view class="b">
         <view class="l">实付：￥{{item.actualPrice}}</view>
+        <!-- 待收货的订单可以直接在外面确认收货，不用点进详情 -->
+        <view class="btn active" wx:if="{{item.handleOption.confirm}}" catchtap="confirmOrder" data-id="{{item.id}}">确认收货</view>
+        <view class="btn active" wx:if="{{item.handleOption.pay}}" catchtap="payOrder" data-id="{{item.id}}">去付款</view>
+        <view class="btn" wx:if="{{item.handleOption.delete}}" catchtap="deleteOrder" data-id="{{item.id}}">删除订单</view>
       </view>
-    </navigator>
+    </view>
   </view>
 </view>

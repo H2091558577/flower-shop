@@ -1,0 +1,21 @@
+<view class="container">
+  <view class="current">
+    <text class="label">当前手机号</text>
+    <text class="value">{{currentMobile || '未绑定'}}</text>
+  </view>
+
+  <view class="form">
+    <view class="row">
+      <view class="label">新手机号</view>
+      <input class="input" type="number" maxlength="11" value="{{mobile}}" bindinput="bindMobileInput" placeholder="请输入 11 位手机号" />
+    </view>
+    <view class="row">
+      <view class="label">登录密码</view>
+      <input class="input" password value="{{password}}" bindinput="bindPasswordInput" placeholder="请输入登录密码验证身份" />
+    </view>
+  </view>
+
+  <view class="tip">演示环境未开通短信服务，更换手机号改为校验登录密码；手机号用于接收订单与配送通知。</view>
+
+  <button class="save-btn" bindtap="submit" loading="{{submitting}}">确认更换</button>
+</view>

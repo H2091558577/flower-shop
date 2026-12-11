@@ -2,6 +2,7 @@ package org.linlinjava.litemall.db.service;
 
 import com.github.pagehelper.PageHelper;
 import org.linlinjava.litemall.db.dao.LitemallGoodsMapper;
+import org.linlinjava.litemall.db.domain.LitemallCategory;
 import org.linlinjava.litemall.db.domain.LitemallGoods;
 import org.linlinjava.litemall.db.domain.LitemallGoods.Column;
 import org.linlinjava.litemall.db.domain.LitemallGoodsExample;
@@ -19,6 +20,8 @@ public class LitemallGoodsService {
     Column[] columns = new Column[]{Column.id, Column.name, Column.brief, Column.picUrl, Column.isHot, Column.isNew, Column.counterPrice, Column.retailPrice};
     @Resource
     private LitemallGoodsMapper goodsMapper;
+    @Resource
+    private LitemallCategoryService categoryService;
 
     /**
      * 获取热卖商品
@@ -79,12 +82,38 @@ public class LitemallGoodsService {
      * @return
      */
     public List<LitemallGoods> queryByCategory(Integer catId, int offset, int limit) {
+        List<Integer> catIds = expandCategoryIds(catId);
         LitemallGoodsExample example = new LitemallGoodsExample();
-        example.or().andCategoryIdEqualTo(catId).andIsOnSaleEqualTo(true).andDeletedEqualTo(false);
+        example.or().andCategoryIdIn(catIds).andIsOnSaleEqualTo(true).andDeletedEqualTo(false);
         example.setOrderByClause("add_time desc");
         PageHelper.startPage(offset, limit);
 
         return goodsMapper.selectByExampleSelective(example, columns);
+    }
+
+    /**
+     * 把类目ID展开成"自身 + 子类目"的列表。
+     * <p>
+     * 鲜花都是挂在二级类目上的，一级（总）类目下没有直接绑定鲜花；
+     * 如果只按一级类目ID查询，总类目就会显示"暂无鲜花"（下属类目却有数据）。
+     * 所以按一级类目查询商品时，需要把它下面的二级类目一起查出来。
+     *
+     * @param catId 类目ID
+     * @return 自身 + 子类目ID列表
+     */
+    public List<Integer> expandCategoryIds(Integer catId) {
+        List<Integer> ids = new ArrayList<>();
+        if (catId == null || catId == 0) {
+            return ids;
+        }
+        ids.add(catId);
+        LitemallCategory category = categoryService.findById(catId);
+        if (category != null && category.getPid() != null && category.getPid() == 0) {
+            for (LitemallCategory child : categoryService.queryByPid(catId)) {
+                ids.add(child.getId());
+            }
+        }
+        return ids;
     }
 
 
@@ -94,8 +123,10 @@ public class LitemallGoodsService {
         LitemallGoodsExample.Criteria criteria2 = example.or();
 
         if (!StringUtils.isEmpty(catId) && catId != 0) {
-            criteria1.andCategoryIdEqualTo(catId);
-            criteria2.andCategoryIdEqualTo(catId);
+            // 一级类目要把下属二级类目一起查，否则总类目查不到鲜花
+            List<Integer> catIds = expandCategoryIds(catId);
+            criteria1.andCategoryIdIn(catIds);
+            criteria2.andCategoryIdIn(catIds);
         }
         if (!StringUtils.isEmpty(brandId)) {
             criteria1.andBrandIdEqualTo(brandId);

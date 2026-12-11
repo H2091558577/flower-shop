@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import javax.validation.constraints.NotNull;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
@@ -52,6 +53,10 @@ public class WxGoodsController {
 	@Autowired
 	private LitemallCommentService commentService;
 
+	// 评价按订单组织，需要反查「哪些订单买过这束花」以及订单内的全部鲜花
+	@Autowired
+	private LitemallOrderGoodsService orderGoodsService;
+
 	@Autowired
 	private LitemallUserService userService;
 
@@ -72,6 +77,9 @@ public class WxGoodsController {
 
 	@Autowired
 	private LitemallGrouponRulesService rulesService;
+
+	@Autowired
+	private LitemallOrderService orderService;
 
 	private final static ArrayBlockingQueue<Runnable> WORK_QUEUE = new ArrayBlockingQueue<>(9);
 
@@ -120,29 +128,81 @@ public class WxGoodsController {
 
 		// 评论
 		Callable<Map> commentsCallable = () -> {
-			List<LitemallComment> comments = commentService.queryGoodsByGid(id, 0, 2);
-			List<Map<String, Object>> commentsVo = new ArrayList<>(comments.size());
-			long commentCount = PageInfo.of(comments).getTotal();
-			for (LitemallComment comment : comments) {
+			// 评价以「订单」为主体：一条评价对应一笔订单。
+			// 这里同时收集两类来源并按评价ID去重：
+			//   1) value_id = 当前商品 的历史评价（旧数据、以及非订单评价）；
+			//   2) 订单里买过当前商品的评价 —— 这样即使用户评价的是同订单的另一种花，
+			//      也能在本页看到，并且能展示"这一单实际买了哪些花"。
+			List<LitemallComment> byGoods = commentService.queryGoodsByGid(id, 0, 10);
+			Map<Integer, LitemallComment> merged = new LinkedHashMap<>();
+			for (LitemallComment c : byGoods) {
+				if (c.getId() != null) {
+					merged.put(c.getId(), c);
+				}
+			}
+
+			List<Integer> orderIds = new ArrayList<>();
+			for (LitemallOrderGoods og : orderGoodsService.queryByGoodsId(id)) {
+				if (og.getOrderId() != null && !orderIds.contains(og.getOrderId())) {
+					orderIds.add(og.getOrderId());
+				}
+			}
+			if (!orderIds.isEmpty()) {
+				for (LitemallComment c : commentService.queryByOrderIds(orderIds)) {
+					if (c.getId() != null) {
+						merged.put(c.getId(), c);
+					}
+				}
+			}
+
+			List<Map<String, Object>> commentsVo = new ArrayList<>(merged.size());
+			for (LitemallComment comment : merged.values()) {
 				Map<String, Object> c = new HashMap<>();
 				c.put("id", comment.getId());
 				c.put("addTime", comment.getAddTime());
 				c.put("content", comment.getContent());
 				c.put("adminContent", comment.getAdminContent());
+				c.put("star", comment.getStar());
+				c.put("orderId", comment.getOrderId());
 				LitemallUser user = userService.findById(comment.getUserId());
 				c.put("nickname", user == null ? "" : user.getNickname());
 				c.put("avatar", user == null ? "" : user.getAvatar());
 				c.put("picList", comment.getPicUrls());
+				// 这一单买了什么花：全部列出，而不只是当前浏览的这一束
+				List<Map<String, Object>> goodsVo = new ArrayList<>();
+				if (comment.getOrderId() != null && comment.getOrderId() > 0) {
+					for (LitemallOrderGoods og : orderGoodsService.queryByOid(comment.getOrderId())) {
+						Map<String, Object> g = new HashMap<>();
+						g.put("goodsId", og.getGoodsId());
+						g.put("goodsName", og.getGoodsName());
+						g.put("picUrl", og.getPicUrl());
+						g.put("number", og.getNumber());
+						g.put("specifications", og.getSpecifications());
+						goodsVo.add(g);
+					}
+				} else {
+					// 历史数据没有订单归属，退化为只显示当前这束花
+					Map<String, Object> g = new HashMap<>();
+					g.put("goodsId", id);
+					g.put("goodsName", info.getName());
+					g.put("picUrl", info.getPicUrl());
+					g.put("number", 1);
+					goodsVo.add(g);
+				}
+				c.put("orderGoods", goodsVo);
 				commentsVo.add(c);
 			}
 			Map<String, Object> commentList = new HashMap<>();
-			commentList.put("count", commentCount);
+			commentList.put("count", commentsVo.size());
 			commentList.put("data", commentsVo);
 			return commentList;
 		};
 
 		//团购信息
 		Callable<List> grouponRulesCallable = () ->rulesService.queryByGoodsId(id);
+
+		// 已售数量（按下单/付款订单实时统计，下单后就会变化）
+		Callable<Integer> soldCallable = () -> orderService.countGoodsSales(id);
 
 		// 用户收藏
 		int userHasCollect = 0;
@@ -166,6 +226,7 @@ public class WxGoodsController {
 		FutureTask<Map> commentsCallableTsk = new FutureTask<>(commentsCallable);
 		FutureTask<LitemallBrand> brandCallableTask = new FutureTask<>(brandCallable);
         FutureTask<List> grouponRulesCallableTask = new FutureTask<>(grouponRulesCallable);
+		FutureTask<Integer> soldCallableTask = new FutureTask<>(soldCallable);
 
 		executorService.submit(goodsAttributeListTask);
 		executorService.submit(objectCallableTask);
@@ -174,6 +235,7 @@ public class WxGoodsController {
 		executorService.submit(commentsCallableTsk);
 		executorService.submit(brandCallableTask);
 		executorService.submit(grouponRulesCallableTask);
+		executorService.submit(soldCallableTask);
 
 		Map<String, Object> data = new HashMap<>();
 
@@ -187,6 +249,7 @@ public class WxGoodsController {
 			data.put("attribute", goodsAttributeListTask.get());
 			data.put("brand", brandCallableTask.get());
 			data.put("groupon", grouponRulesCallableTask.get());
+			data.put("sold", soldCallableTask.get());
 			//SystemConfig.isAutoCreateShareImage()
 			data.put("share", SystemConfig.isAutoCreateShareImage());
 

@@ -32,6 +32,9 @@ Page({
     isGroupon: false, //标识是否是一个参团购买
     soldout: false,
     canWrite: false, //用户是否获取了保存相册的权限
+    stock: -1, //当前规格的库存：-1 表示还没选规格，0 表示售空
+    stockTotal: 0, //所有规格库存合计（没选规格时展示）
+    sold: 0, //该鲜花已售数量
   },
 
   // 页面分享
@@ -109,104 +112,128 @@ Page({
     })
   },
 
-  //从分享的团购进入
+  // 从分享的团购进入
   getGrouponInfo: function(grouponId) {
     let that = this;
     util.request(api.GroupOnJoin, {
       grouponId: grouponId
     }).then(function(res) {
-      if (res.errno === 0) {
+      if (res.errno === 0 && res.data && res.data.goods) {
         that.setData({
           grouponLink: res.data.groupon,
           id: res.data.goods.id
         });
         //获取商品详情
         that.getGoodsInfo();
+      } else {
+        util.showErrorToast(res.errmsg || '该拼团已结束');
+        wx.navigateBack({ delta: 1 });
       }
+    }).catch(function() {
+      util.showErrorToast('拼团信息加载失败');
     });
   },
 
-  // 获取商品信息
+  // 获取商品信息（接口偶发失败时自动重试一次，再失败给出提示，避免页面白屏）
   getGoodsInfo: function() {
+    this.loadGoodsInfo(0);
+  },
+
+  loadGoodsInfo: function(attempt) {
     let that = this;
     util.request(api.GoodsDetail, {
       id: that.data.id
     }).then(function(res) {
-      if (res.errno === 0) {
-
-        let _specificationList = res.data.specificationList;
-        let _tmpPicUrl = res.data.productList[0].url;
-        //console.log("pic: "+_tmpPicUrl);
-        // 如果仅仅存在一种货品，那么商品页面初始化时默认checked
-        if (_specificationList.length == 1) {
-          if (_specificationList[0].valueList.length == 1) {
-            _specificationList[0].valueList[0].checked = true
-
-            // 如果仅仅存在一种货品，那么商品价格应该和货品价格一致
-            // 这里检测一下
-            let _productPrice = res.data.productList[0].price;
-            let _goodsPrice = res.data.info.retailPrice;
-            if (_productPrice != _goodsPrice) {
-              console.error('商品数量价格和货品不一致');
-            }
-
-            that.setData({
-              checkedSpecText: _specificationList[0].valueList[0].value,
-              tmpSpecText: '已选择：' + _specificationList[0].valueList[0].value
-            });
-          }
-        }
-        res.data.info.path = "pages/goods/goods?id=" + that.data.id
-
-        that.setData({
-          goods: res.data.info,
-          attribute: res.data.attribute,
-          issueList: res.data.issue,
-          comment: res.data.comment,
-          brand: res.data.brand,
-          specificationList: res.data.specificationList,
-          productList: res.data.productList,
-          userHasCollect: res.data.userHasCollect,
-          shareImage: res.data.shareImage,
-          checkedSpecPrice: res.data.info.retailPrice,
-          groupon: res.data.groupon,
-          canShare: res.data.share,
-          //选择规格时，默认展示第一张图片
-          tmpPicUrl: _tmpPicUrl
-        });
-
-        
-        //如果是通过分享的团购参加团购，则团购项目应该与分享的一致并且不可更改
-        if (that.data.isGroupon) {
-          let groupons = that.data.groupon;
-          for (var i = 0; i < groupons.length; i++) {
-            if (groupons[i].id != that.data.grouponLink.rulesId) {
-              groupons.splice(i, 1);
-            }
-          }
-          groupons[0].checked = true;
-          //重设团购规格
-          that.setData({
-            groupon: groupons
-          });
-
-        }
-
-        if (res.data.userHasCollect == 1) {
-          that.setData({
-            collect: true
-          });
-        } else {
-          that.setData({
-            collect: false
-          });
-        }
-
-        WxParse.wxParse('goodsDetail', 'html', res.data.info.detail, that);
-        //获取推荐商品
-        that.getGoodsRelated();
+      if (res.errno === 0 && res.data && res.data.info) {
+        that.renderGoodsInfo(res.data);
+        return;
+      }
+      // 后端返回业务错误（如商品已下架）时不再重试
+      if (res.errno !== 0) {
+        util.showErrorToast(res.errmsg || '商品信息加载失败');
+      } else if (attempt < 1) {
+        setTimeout(function() {
+          that.loadGoodsInfo(attempt + 1);
+        }, 500);
+      } else {
+        util.showErrorToast('商品信息加载失败，请稍后重试');
+      }
+    }).catch(function() {
+      if (attempt < 1) {
+        setTimeout(function() {
+          that.loadGoodsInfo(attempt + 1);
+        }, 500);
+      } else {
+        util.showErrorToast('网络异常，商品信息加载失败');
       }
     });
+  },
+
+  renderGoodsInfo: function(data) {
+    let that = this;
+    let _specificationList = data.specificationList || [];
+    let _productList = data.productList || [];
+    // 规格/货品接口偶尔返回空数组，这里做兜底，避免 productList[0].url 抛异常导致整页空白
+    let _tmpPicUrl = (_productList[0] && _productList[0].url) || (data.info && data.info.picUrl) || '';
+
+    if (_specificationList.length == 1 && _specificationList[0].valueList
+      && _specificationList[0].valueList.length == 1) {
+      _specificationList[0].valueList[0].checked = true
+      that.setData({
+        checkedSpecText: _specificationList[0].valueList[0].value,
+        tmpSpecText: '已选择：' + _specificationList[0].valueList[0].value,
+        stock: (_productList[0] && _productList[0].number) || 0
+      });
+    }
+    data.info.path = "pages/goods/goods?id=" + that.data.id
+
+    that.setData({
+      goods: data.info,
+      attribute: data.attribute || [],
+      issueList: data.issue || [],
+      comment: data.comment || {},
+      brand: data.brand || {},
+      specificationList: _specificationList,
+      productList: _productList,
+      userHasCollect: data.userHasCollect,
+      shareImage: data.shareImage || '',
+      checkedSpecPrice: data.info.retailPrice,
+      groupon: data.groupon || [],
+      canShare: data.share,
+      sold: data.sold || 0,
+      stockTotal: _productList.reduce(function(sum, p) {
+        return sum + (Number(p.number) || 0);
+      }, 0),
+      //选择规格时，默认展示第一张图片
+      tmpPicUrl: _tmpPicUrl
+    });
+
+    //如果是通过分享的团购参加团购，则团购项目应该与分享的一致并且不可更改
+    if (that.data.isGroupon && that.data.groupon.length > 0) {
+      let groupons = that.data.groupon;
+      for (var i = groupons.length - 1; i >= 0; i--) {
+        if (groupons[i].id != that.data.grouponLink.rulesId) {
+          groupons.splice(i, 1);
+        }
+      }
+      if (groupons.length > 0) {
+        groupons[0].checked = true;
+      }
+      //重设团购规格
+      that.setData({
+        groupon: groupons
+      });
+    }
+
+    that.setData({
+      collect: data.userHasCollect == 1
+    });
+
+    if (data.info.detail) {
+      WxParse.wxParse('goodsDetail', 'html', data.info.detail, that);
+    }
+    //获取推荐商品
+    that.getGoodsRelated();
   },
 
   // 获取推荐商品
@@ -217,9 +244,12 @@ Page({
     }).then(function(res) {
       if (res.errno === 0) {
         that.setData({
-          relatedGoods: res.data.list,
+          relatedGoods: (res.data && res.data.list) || [],
         });
       }
+    }).catch(function() {
+      // 推荐商品失败不影响主流程
+      console.warn('推荐商品加载失败');
     });
   },
 
@@ -372,7 +402,8 @@ Page({
       let checkedProductArray = this.getCheckedProductItem(this.getCheckedSpecKey());
       if (!checkedProductArray || checkedProductArray.length <= 0) {
         this.setData({
-          soldout: true
+          soldout: true,
+          stock: 0
         });
         console.error('规格所对应货品不存在');
         return;
@@ -380,16 +411,25 @@ Page({
 
       let checkedProduct = checkedProductArray[0];
       //console.log("checkedProduct: "+checkedProduct.url);
-      if (checkedProduct.number > 0) {
+      let productNumber = Number(checkedProduct.number) || 0;
+      if (productNumber > 0) {
+        // 显示库存，并把购买数量限制在库存以内
+        let _number = this.data.number;
+        if (_number > productNumber) {
+          _number = productNumber;
+        }
         this.setData({
           checkedSpecPrice: checkedProduct.price,
           tmpPicUrl: checkedProduct.url,
-          soldout: false
+          soldout: false,
+          stock: productNumber,
+          number: _number
         });
       } else {
         this.setData({
           checkedSpecPrice: this.data.goods.retailPrice,
-          soldout: true
+          soldout: true,
+          stock: 0
         });
       }
 
@@ -397,7 +437,8 @@ Page({
       this.setData({
         checkedSpecText: '规格数量选择',
         checkedSpecPrice: this.data.goods.retailPrice,
-        soldout: false
+        soldout: false,
+        stock: -1
       });
     }
 
@@ -405,7 +446,7 @@ Page({
 
   // 获取选中的产品（根据规格）
   getCheckedProductItem: function(key) {
-    return this.data.productList.filter(function(v) {
+    return (this.data.productList || []).filter(function(v) {
       if (v.specifications.toString() == key.toString()) {
         return true;
       } else {
@@ -414,20 +455,32 @@ Page({
     });
   },
 
+  // 点击买家评价照片：全屏预览
+  previewCommentImage: function(event) {
+    var src = event.currentTarget.dataset.src;
+    var urls = event.currentTarget.dataset.urls;
+    if (!src) {
+      return;
+    }
+    wx.previewImage({
+      current: src,
+      urls: (urls && urls.length) ? urls : [src]
+    });
+  },
+
   onLoad: function(options) {
     // 页面初始化 options为页面跳转所带来的参数
-    if (options.id) {
-      this.setData({
-        id: parseInt(options.id)
-      });
-      this.getGoodsInfo();
-    }
-
     if (options.grouponId) {
+      // 从「正在拼团 / 好友分享」进入：先取团购信息，再按团购商品加载详情
       this.setData({
         isGroupon: true,
       });
       this.getGrouponInfo(options.grouponId);
+    } else if (options.id) {
+      this.setData({
+        id: parseInt(options.id)
+      });
+      this.getGoodsInfo();
     }
     let that = this;
     wx.getSetting({
@@ -465,6 +518,8 @@ Page({
           cartGoodsCount: res.data
         });
       }
+    }).catch(function() {
+      // 角标失败不影响商品展示
     });
   },
 
@@ -518,7 +573,7 @@ Page({
 
       let checkedProduct = checkedProductArray[0];
       //验证库存
-      if (checkedProduct.number <= 0) {
+      if ((Number(checkedProduct.number) || 0) <= 0) {
         util.showErrorToast('没有库存');
         return false;
       }
@@ -534,20 +589,34 @@ Page({
         }, "POST")
         .then(function(res) {
           if (res.errno == 0) {
-
-            // 如果storage中设置了cartId，则是立即购买，否则是购物车购买
+            // 立即购买：cartId 指向本次货品；团购信息只在确实选了团购时写入，
+            // 否则必须清掉上一次的残留，避免结算页拿旧 cartId / 旧团购规则算错金额
             try {
               wx.setStorageSync('cartId', res.data);
-              wx.setStorageSync('grouponRulesId', checkedGroupon.id);
-              wx.setStorageSync('grouponLinkId', that.data.grouponLink.id);
-              wx.navigateTo({
-                url: '/pages/checkout/checkout'
-              })
-            } catch (e) {}
-
+              if (checkedGroupon && checkedGroupon.id) {
+                wx.setStorageSync('grouponRulesId', checkedGroupon.id);
+              } else {
+                wx.removeStorageSync('grouponRulesId');
+              }
+              if (that.data.grouponLink && that.data.grouponLink.id) {
+                wx.setStorageSync('grouponLinkId', that.data.grouponLink.id);
+              } else {
+                wx.removeStorageSync('grouponLinkId');
+              }
+              // 新一次结算不使用上一次选过的优惠券，由后端自动匹配最合适的券
+              wx.removeStorageSync('couponId');
+              wx.removeStorageSync('userCouponId');
+            } catch (e) {
+              console.error('保存结算参数失败', e);
+            }
+            wx.navigateTo({
+              url: '/pages/checkout/checkout'
+            });
           } else {
-            util.showErrorToast(res.errmsg);
+            util.showErrorToast(res.errmsg || '购买失败，请稍后重试');
           }
+        }).catch(function() {
+          util.showErrorToast('网络异常，请稍后重试');
         });
     }
 
@@ -580,7 +649,7 @@ Page({
 
       let checkedProduct = checkedProductArray[0];
       //验证库存
-      if (checkedProduct.number <= 0) {
+      if ((Number(checkedProduct.number) || 0) <= 0) {
         util.showErrorToast('没有库存');
         return false;
       }
@@ -614,6 +683,8 @@ Page({
             util.showErrorToast(_res.errmsg);
           }
 
+        }).catch(function() {
+          util.showErrorToast('网络异常，请稍后重试');
         });
     }
 
@@ -625,6 +696,12 @@ Page({
     });
   },
   addNumber: function() {
+    // 有库存时不能加超：选了规格就按该规格库存限制
+    var stock = this.data.stock;
+    if (stock >= 0 && this.data.number + 1 > stock) {
+      util.showErrorToast('库存仅剩 ' + stock + ' 件');
+      return;
+    }
     this.setData({
       number: this.data.number + 1
     });

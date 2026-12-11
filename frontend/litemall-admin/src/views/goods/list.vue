@@ -55,7 +55,9 @@
 
       <el-table-column align="center" property="iconUrl" :label="$t('goods_list.table.share_url')">
         <template slot-scope="scope">
-          <img :src="scope.row.shareUrl" width="40">
+          <!-- 没有分享图时不要渲染空的 img 标签（空 src 会被浏览器当成加载失败） -->
+          <img v-if="scope.row.shareUrl" :src="scope.row.shareUrl" width="40">
+          <span v-else>-</span>
         </template>
       </el-table-column>
 
@@ -71,6 +73,16 @@
       <el-table-column align="center" :label="$t('goods_list.table.counter_price')" prop="counterPrice" />
 
       <el-table-column align="center" :label="$t('goods_list.table.retail_price')" prop="retailPrice" />
+
+      <!-- 库存：列表里直接看、直接改，不用进编辑页 -->
+      <el-table-column align="center" label="库存" width="110">
+        <template slot-scope="scope">
+          <div class="stock-cell">
+            <b :class="{ zero: stockOf(scope.row.id) === 0 }">{{ stockOf(scope.row.id) }}</b>
+            <el-button type="text" size="mini" @click="handleStock(scope.row)">改库存</el-button>
+          </div>
+        </template>
+      </el-table-column>
 
       <el-table-column align="center" :label="$t('goods_list.table.is_new')" prop="isNew">
         <template slot-scope="scope">
@@ -90,15 +102,44 @@
         </template>
       </el-table-column>
 
-      <el-table-column align="center" :label="$t('goods_list.table.actions')" width="200" class-name="small-padding fixed-width">
+      <el-table-column align="center" :label="$t('goods_list.table.actions')" width="260" class-name="small-padding fixed-width">
         <template slot-scope="scope">
           <el-button type="primary" size="mini" @click="handleUpdate(scope.row)">{{ $t('app.button.edit') }}</el-button>
+          <el-button v-if="scope.row.isOnSale" type="warning" size="mini" @click="handleOffline(scope.row)">下架</el-button>
+          <el-button v-else type="success" size="mini" @click="handleOnline(scope.row)">上架</el-button>
           <el-button type="danger" size="mini" @click="handleDelete(scope.row)">{{ $t('app.button.delete') }}</el-button>
         </template>
       </el-table-column>
     </el-table>
 
     <pagination v-show="total>0" :total="total" :page.sync="listQuery.page" :limit.sync="listQuery.limit" @pagination="getList" />
+
+    <!-- 改库存弹窗：按规格分别改库存，保存后列表库存立即刷新 -->
+    <el-dialog :visible.sync="stockDialogVisible" title="修改库存" width="520px">
+      <div v-loading="stockLoading" style="min-height: 80px">
+        <p class="stock-line">
+          <b>{{ stockGoods.name }}</b>
+          <span class="sub">共 {{ stockForm.length }} 个规格</span>
+        </p>
+        <el-table :data="stockForm" border size="mini">
+          <el-table-column label="规格">
+            <template slot-scope="scope">
+              {{ (scope.row.specifications || []).join(' / ') }}
+            </template>
+          </el-table-column>
+          <el-table-column label="库存数量" width="190" align="center">
+            <template slot-scope="scope">
+              <el-input-number v-model="scope.row.number" :min="0" :max="999999" :precision="0" :step="1" size="mini" style="width: 148px" />
+            </template>
+          </el-table-column>
+        </el-table>
+        <p class="stock-line sub">库存为 0 表示该规格售空，客户端会显示「鲜花已售空」。</p>
+      </div>
+      <div slot="footer" class="dialog-footer">
+        <el-button @click="stockDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="stockSaving" @click="saveStock">保存</el-button>
+      </div>
+    </el-dialog>
 
     <el-tooltip placement="top" :content="$t('app.tooltip.back_to_top')">
       <back-to-top :visibility-height="100" />
@@ -127,10 +168,34 @@
   .goods-detail-box img {
     width: 100%;
   }
+  .stock-line {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: #333;
+  }
+  .stock-line .sub {
+    margin-left: 8px;
+    color: #99a9bf;
+    font-size: 12px;
+    font-weight: normal;
+  }
+  .stock-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.35;
+  }
+  .stock-cell b {
+    font-size: 15px;
+    color: #c2456a;
+  }
+  .stock-cell b.zero {
+    color: #f56c6c;
+  }
 </style>
 
 <script>
-import { listGoods, deleteGoods } from '@/api/goods'
+import { listGoods, deleteGoods, detailGoods, updateGoodsStock, updateGoodsOnSale } from '@/api/goods'
 import BackToTop from '@/components/BackToTop'
 import Pagination from '@/components/Pagination' // Secondary package based on el-pagination
 import { thumbnail, toPreview } from '@/utils/index'
@@ -156,7 +221,15 @@ export default {
       },
       goodsDetail: '',
       detailDialogVisible: false,
-      downloadLoading: false
+      downloadLoading: false,
+      /* 鲜花ID -> 库存合计（后台接口返回，列表里直接展示） */
+      stockMap: {},
+      /* 改库存弹窗 */
+      stockDialogVisible: false,
+      stockLoading: false,
+      stockSaving: false,
+      stockGoods: {},
+      stockForm: []
     }
   },
   created() {
@@ -168,11 +241,52 @@ export default {
       listGoods(this.listQuery).then(response => {
         this.list = response.data.data.list
         this.total = response.data.data.total
+        this.stockMap = response.data.data.stockMap || {}
         this.listLoading = false
       }).catch(() => {
         this.list = []
         this.total = 0
+        this.stockMap = {}
         this.listLoading = false
+      })
+    },
+    /* 列表里的库存数（各规格合计） */
+    stockOf(goodsId) {
+      const total = this.stockMap[goodsId]
+      return (total === undefined || total === null) ? '-' : total
+    },
+    /* 打开改库存弹窗：读该鲜花的各规格库存 */
+    handleStock(row) {
+      this.stockGoods = row
+      this.stockForm = []
+      this.stockDialogVisible = true
+      this.stockLoading = true
+      detailGoods(row.id).then(response => {
+        const products = (response.data.data && response.data.data.products) || []
+        this.stockForm = products.map(p => ({
+          productId: p.id,
+          specifications: p.specifications,
+          number: p.number
+        }))
+        this.stockLoading = false
+      }).catch(() => {
+        this.stockLoading = false
+        this.$notify.error({ title: '失败', message: '读取库存失败' })
+      })
+    },
+    /* 保存库存 */
+    saveStock() {
+      const items = this.stockForm.map(i => ({ productId: i.productId, number: i.number }))
+      this.stockSaving = true
+      updateGoodsStock(items).then(() => {
+        this.stockSaving = false
+        this.stockDialogVisible = false
+        this.$notify.success({ title: '成功', message: '库存已更新' })
+        this.getList()
+      }).catch(response => {
+        this.stockSaving = false
+        const msg = (response && response.data && response.data.errmsg) || '保存失败'
+        this.$notify.error({ title: '失败', message: msg })
       })
     },
     handleFilter() {
@@ -184,6 +298,37 @@ export default {
     },
     handleUpdate(row) {
       this.$router.push({ path: '/goods/edit', query: { id: row.id }})
+    },
+    /* 下架：客户端不再展示、不可下单 */
+    handleOffline(row) {
+      this.$confirm('确定下架鲜花「' + row.name + '」吗？下架后客户端将无法购买。', '提示', {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning',
+        center: true
+      }).then(() => {
+        updateGoodsOnSale(row.id, false).then(() => {
+          this.$notify.success({ title: '成功', message: '鲜花已下架' })
+          this.getList()
+        }).catch(response => {
+          this.$notify.error({
+            title: '失败',
+            message: (response && response.data && response.data.errmsg) || '操作失败'
+          })
+        })
+      }).catch(() => {})
+    },
+    /* 上架：恢复销售 */
+    handleOnline(row) {
+      updateGoodsOnSale(row.id, true).then(() => {
+        this.$notify.success({ title: '成功', message: '鲜花已上架' })
+        this.getList()
+      }).catch(response => {
+        this.$notify.error({
+          title: '失败',
+          message: (response && response.data && response.data.errmsg) || '操作失败'
+        })
+      })
     },
     showDetail(detail) {
       this.goodsDetail = detail

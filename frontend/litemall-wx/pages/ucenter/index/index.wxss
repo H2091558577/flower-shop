@@ -41,6 +41,39 @@ page {
   margin-bottom: 10rpx;
 }
 
+.profile-info .sub {
+  display: block;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 24rpx;
+  line-height: 30rpx;
+}
+
+.profile-info .edit {
+  display: flex;
+  align-items: center;
+  height: 56rpx;
+  padding: 0 10rpx 0 20rpx;
+  color: #fff;
+  font-size: 24rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.6);
+  border-radius: 28rpx;
+}
+
+.profile-info .edit van-icon {
+  margin-left: 4rpx;
+}
+
+/* 客服按钮铺满整个格子，才能点得到（原生 contact-button 默认只有 27px） */
+.user_column_item .contact-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  z-index: 2;
+}
+
 .profile-info .level {
   display: block;
   height: 30rpx;

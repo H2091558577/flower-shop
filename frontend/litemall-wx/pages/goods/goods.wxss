@@ -122,6 +122,31 @@
   color: #c2456a;
 }
 
+/* 库存 / 已售 */
+.goods-info .stock-row {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: #666;
+}
+
+.goods-info .stock-row .stock {
+  color: #c2456a;
+}
+
+.goods-info .stock-row .sold {
+  color: #999;
+}
+
+/* 规格弹层里数量下方的库存提示 */
+.attr-pop .stock-tip {
+  padding: 4rpx 0 0 150rpx;
+  font-size: 24rpx;
+  color: #c2456a;
+}
+
 .goods-info .brand {
   margin-top: 23rpx;
   min-height: 40rpx;
@@ -594,6 +619,16 @@
   background: #fff;
   border-radius: 0;
   height: 55rpx;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+}
+
+/* 客服图标：这里必须是本地图片，不能把图片路径写成 van-icon 的 name */
+.bottom-btn .l .l-contact .icon {
+  width: 46rpx;
+  height: 46rpx;
+  display: block;
 }
  
 .bottom-btn .l .l-contact:after {

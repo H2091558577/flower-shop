@@ -9,13 +9,15 @@
   </view>
   <view class="no-order" wx:if="{{orderList.length <= 0}}">
     <view class="c">
-      <text>尚未参加任何团购</text>
+      <text>还没有拼团记录，去「拼团专区」发起或参加一个吧</text>
     </view>
+    <view class="go-groupon" bindtap="goGrouponList">去拼团专区</view>
   </view>
 
   <view class="orders">
     <navigator url="../grouponDetail/grouponDetail?id={{item.id}}" class="order" open-type="navigate" wx:for="{{orderList}}" wx:key="id">
       <view class="h">
+        <van-tag type="primary" wx:if="{{item.groupon.status === 0}}">待成团</van-tag>
         <van-tag type="primary" wx:if="{{item.groupon.status === 1}}">开团中</van-tag>
         <van-tag type="success" wx:if="{{item.groupon.status === 2}}">开团成功</van-tag>
         <van-tag type="danger" wx:if="{{item.groupon.status === 3}}">开团失败</van-tag>

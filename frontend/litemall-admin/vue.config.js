@@ -23,7 +23,9 @@ module.exports = {
    * In most cases please use '/' !!!
    * Detail: https://cli.vuejs.org/config/#publicpath
    */
-  publicPath: './',
+  // 生产环境管理后台部署在 /admin/ 子路径（首页让给网页版商城）；
+  // 开发环境仍在根路径 http://localhost:9527
+  publicPath: process.env.NODE_ENV === 'production' ? '/admin/' : '/',
   outputDir: 'dist',
   assetsDir: 'static',
   lintOnSave: process.env.NODE_ENV === 'development',
@@ -91,14 +93,10 @@ module.exports = {
     config
       .when(process.env.NODE_ENV !== 'development',
         config => {
-          config
-            .plugin('ScriptExtHtmlWebpackPlugin')
-            .after('html')
-            .use('script-ext-html-webpack-plugin', [{
-            // `runtime` must same as runtimeChunk name. default is `runtime`
-              inline: /runtime\..*\.js$/
-            }])
-            .end()
+          // 说明：原来这里用 ScriptExtHtmlWebpackPlugin 把 runtime chunk 内联进 index.html，
+          // 但构建出来的 index.html 里会残留一个 <script src=".../runtime.xxx.js">，
+          // 而该文件并没有输出到 dist，控制台就会一直报一个 404。
+          // 这里不再内联：runtime 单独输出成文件、正常引用，构建结果自洽。
           config
             .optimization.splitChunks({
               chunks: 'all',

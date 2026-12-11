@@ -133,6 +133,25 @@
   overflow: hidden;
 }
 
+.groupon-entry {
+  display: flex;
+  justify-content: center;
+  padding: 10rpx 20rpx;
+  background: #fff5f5;
+}
+
+.groupon-entry-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.groupon-entry-text {
+  color: #c2456a;
+  font-size: 28rpx;
+  text-decoration: underline;
+}
+
 .a-groupon .b .item {
   border-top: 1px solid #d9d9d9;
   margin: 0 20rpx;
@@ -563,3 +582,4 @@
     padding-right: .5rem;
     width: 100%;
 }
+

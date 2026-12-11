@@ -5,6 +5,8 @@
     "pages/newGoods/newGoods",
     "pages/hotGoods/hotGoods",
     "pages/ucenter/index/index",
+    "pages/ucenter/profile/profile",
+    "pages/ucenter/phone/phone",
     "pages/ucenter/address/address",
     "pages/ucenter/addressAdd/addressAdd",
     "pages/ucenter/feedback/feedback",

@@ -45,6 +45,15 @@
   border-radius: 10rpx;
 }
 
+.form-item-code .code-img {
+  float: right;
+  width: 200rpx;
+  height: 80rpx;
+  margin-top: 10rpx;
+  border: 1px solid #d9d9d9;
+  border-radius: 10rpx;
+}
+
 .form-item .clear {
   position: absolute;
   top: 32rpx;

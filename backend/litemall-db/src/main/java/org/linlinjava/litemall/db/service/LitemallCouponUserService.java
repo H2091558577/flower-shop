@@ -92,6 +92,31 @@ public class LitemallCouponUserService {
         return couponUserMapper.selectByExample(example);
     }
 
+    /**
+     * 把某个用户已经超过有效期的券刷成"已过期"。
+     * <p>
+     * 优惠券列表之前只按 status 字段过滤，而已过期的券 status 仍然是 0（可用），
+     * 于是账户上明明已经用完/过期，页面还是显示有一张可用券。
+     *
+     * @param userId 用户ID
+     * @return 更新的记录数
+     */
+    public int expireCoupons(Integer userId) {
+        if (userId == null) {
+            return 0;
+        }
+        LitemallCouponUserExample example = new LitemallCouponUserExample();
+        example.createCriteria()
+                .andUserIdEqualTo(userId)
+                .andStatusEqualTo(CouponUserConstant.STATUS_USABLE)
+                .andEndTimeLessThan(LocalDateTime.now())
+                .andDeletedEqualTo(false);
+        LitemallCouponUser record = new LitemallCouponUser();
+        record.setStatus(CouponUserConstant.STATUS_EXPIRED);
+        record.setUpdateTime(LocalDateTime.now());
+        return couponUserMapper.updateByExampleSelective(record, example);
+    }
+
     public List<LitemallCouponUser> findByOid(Integer orderId) {
         LitemallCouponUserExample example = new LitemallCouponUserExample();
         example.or().andOrderIdEqualTo(orderId).andDeletedEqualTo(false);

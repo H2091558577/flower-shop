@@ -98,9 +98,17 @@ public class AdminGrouponController {
         if (discount == null) {
             return ResponseUtil.badArgument();
         }
+        // 团购优惠金额不能为负数
+        if (discount.compareTo(BigDecimal.ZERO) < 0) {
+            return ResponseUtil.fail(401, "团购优惠金额不能为负数");
+        }
         Integer discountMember = grouponRules.getDiscountMember();
         if (discountMember == null) {
             return ResponseUtil.badArgument();
+        }
+        // 团购人数要求不能为负数，最低 2 人
+        if (discountMember < 2) {
+            return ResponseUtil.fail(401, "团购人数最低为2人");
         }
         LocalDateTime expireTime = grouponRules.getExpireTime();
         if (expireTime == null) {
@@ -139,6 +147,14 @@ public class AdminGrouponController {
         if (rulesService.updateById(grouponRules) == 0) {
             return ResponseUtil.updatedDataFailed();
         }
+
+        // 修改了结束时间后，重建过期延时任务，保证按新的到期时间下线。
+        // 注意：TaskService.addTask 对同 ID 任务会去重跳过，所以这里先移除旧任务再添加新任务。
+        taskService.removeTask(new GrouponRuleExpiredTask(grouponRules.getId(), 0));
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime expire = grouponRules.getExpireTime();
+        long delay = Math.max(0, ChronoUnit.MILLIS.between(now, expire));
+        taskService.addTask(new GrouponRuleExpiredTask(grouponRules.getId(), delay));
 
         return ResponseUtil.ok();
     }

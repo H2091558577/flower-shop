@@ -1,10 +1,8 @@
 // 以下是业务服务器API地址
+// 虚拟机部署：后端跑在 192.168.43.50:8081，网页版 / 管理后台 / 小程序共用这一套接口
+var WxApiRoot = 'http://10.253.248.50:8081/wx/';
 // 本机开发时使用
-var WxApiRoot = 'http://localhost:8081/wx/';
-// 局域网测试使用
-// var WxApiRoot = 'http://192.168.1.3:8080/wx/';
-// 云平台部署时使用
-// var WxApiRoot = 'http://122.51.199.160:8080/wx/';
+// var WxApiRoot = 'http://localhost:8081/wx/';
 // 云平台上线时使用
 // var WxApiRoot = 'https://www.menethil.com.cn/wx/';
 
@@ -13,15 +11,21 @@ module.exports = {
   AboutUrl: WxApiRoot + 'home/about', //介绍信息
 
   CatalogList: WxApiRoot + 'catalog/index', //分类目录全部分类数据接口
+  CatalogAll: WxApiRoot + 'catalog/all', //大分类 + 其下小分类，与网页版侧栏同源
   CatalogCurrent: WxApiRoot + 'catalog/current', //分类目录当前分类数据接口
 
   AuthLoginByWeixin: WxApiRoot + 'auth/login_by_weixin', //微信登录
   AuthLoginByAccount: WxApiRoot + 'auth/login', //账号登录
   AuthLogout: WxApiRoot + 'auth/logout', //账号登出
   AuthRegister: WxApiRoot + 'auth/register', //账号注册
+  AuthRegisterSimple: WxApiRoot + 'auth/registerSimple', //账号注册（演示环境免短信验证码）
   AuthReset: WxApiRoot + 'auth/reset', //账号密码重置
   AuthRegisterCaptcha: WxApiRoot + 'auth/regCaptcha', //验证码
+  AuthCaptchaImage: WxApiRoot + 'auth/captchaImage', //图片验证码
   AuthBindPhone: WxApiRoot + 'auth/bindPhone', //绑定微信手机号
+  AuthProfile: WxApiRoot + 'auth/profile', //修改个人资料
+  AuthUpdateMobile: WxApiRoot + 'auth/updateMobile', //更换手机号
+  AuthInfo: WxApiRoot + 'auth/info', //当前登录用户信息
 
   GoodsCount: WxApiRoot + 'goods/count', //统计商品总数
   GoodsList: WxApiRoot + 'goods/list', //获得商品列表
@@ -68,6 +72,7 @@ module.exports = {
 
   OrderSubmit: WxApiRoot + 'order/submit', // 提交订单
   OrderPrepay: WxApiRoot + 'order/prepay', // 订单的预支付会话
+  OrderMockPay: WxApiRoot + 'order/mockpay', // 模拟支付（演示环境，无微信商户号时使用）
   OrderList: WxApiRoot + 'order/list', //订单列表
   OrderDetail: WxApiRoot + 'order/detail', //订单详情
   OrderCancel: WxApiRoot + 'order/cancel', //取消订单
@@ -86,6 +91,7 @@ module.exports = {
   FootprintDelete: WxApiRoot + 'footprint/delete', //删除足迹
 
   GroupOnList: WxApiRoot + 'groupon/list', //团购列表
+  GroupOnOngoing: WxApiRoot + 'groupon/ongoing', //正在拼团的团（他人发起）
   GroupOnMy: WxApiRoot + 'groupon/my', //团购API-我的团购
   GroupOnDetail: WxApiRoot + 'groupon/detail', //团购API-详情
   GroupOnJoin: WxApiRoot + 'groupon/join', //团购API-详情

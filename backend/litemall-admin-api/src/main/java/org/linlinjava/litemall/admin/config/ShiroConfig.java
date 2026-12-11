@@ -36,6 +36,15 @@ public class ShiroConfig {
         filterChainDefinitionMap.put("/admin/auth/403", "anon");
         filterChainDefinitionMap.put("/admin/index/*", "anon");
 
+        // 管理后台前端页面与静态资源部署在 /admin/ 子路径，必须放行，
+        // 否则 Shiro 会把 index.html 和 js/css 请求当成未登录接口而拦截，页面无法加载。
+        filterChainDefinitionMap.put("/admin", "anon");
+        filterChainDefinitionMap.put("/admin/", "anon");
+        filterChainDefinitionMap.put("/admin/index.html", "anon");
+        filterChainDefinitionMap.put("/admin/favicon.ico", "anon");
+        filterChainDefinitionMap.put("/admin/static/**", "anon");
+        filterChainDefinitionMap.put("/admin/tinymce4.7.5/**", "anon");
+
         filterChainDefinitionMap.put("/admin/**", "authc");
         shiroFilterFactoryBean.setLoginUrl("/admin/auth/401");
         shiroFilterFactoryBean.setSuccessUrl("/admin/auth/index");

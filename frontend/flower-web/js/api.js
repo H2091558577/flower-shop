@@ -26,6 +26,11 @@
     }
     if (user) {
       localStorage.setItem(USER_KEY, JSON.stringify(user));
+    } else if (!token) {
+      /* 退出登录：token 和用户信息要一起清掉。
+         以前只删了 token，user 还留在 localStorage 里，
+         于是退出后顶栏仍然显示上一个账号的名字。 */
+      localStorage.removeItem(USER_KEY);
     }
   }
 
@@ -106,12 +111,18 @@
     topicList: function (p) { return get('/wx/topic/list', p); },
     topicDetail: function (id) { return get('/wx/topic/detail', { id: id }); },
     commentList: function (p) { return get('/wx/comment/list', p); },
+    /* 发表商品评价（type 0 商品 / 1 专题） */
+    commentPost: function (b) { return post('/wx/comment/post', b); },
 
-    /* 登录 */
+    /* 登录 / 注册 */
     login: function (username, password) { return post('/wx/auth/login', { username: username, password: password }); },
+    /* 注册（演示环境免短信验证码：账号 + 密码 + 昵称/手机号选填） */
+    register: function (b) { return post('/wx/auth/registerSimple', b); },
     logout: function () { return post('/wx/auth/logout', {}); },
     userIndex: function () { return get('/wx/user/index'); },
     userInfo: function () { return get('/wx/auth/info'); },
+    /* 修改个人信息（昵称 / 性别 / 头像） */
+    updateProfile: function (b) { return post('/wx/auth/profile', b); },
 
     /* 购物车 */
     cartIndex: function () { return get('/wx/cart/index'); },
@@ -137,6 +148,24 @@
     orderConfirm: function (b) { return post('/wx/order/confirm', b); },
     orderDelete: function (b) { return post('/wx/order/delete', b); },
     orderMockPay: function (b) { return post('/wx/order/mockpay', b); },
+    /* 申请退款：待发货订单整单退款，由后台「订单管理 → 退款」完成打款 */
+    orderRefund: function (b) { return post('/wx/order/refund', b); },
+    /* 我的评价（待评价 / 已评价）列表与提交评价 */
+    orderMyComment: function (p) { return get('/wx/order/mycomment', p); },
+    orderComment: function (b) { return post('/wx/order/comment', b); },
+
+    /* 售后：已收货订单申请退款（不退货退款 / 退货退款） */
+    aftersaleList: function (p) { return get('/wx/aftersale/list', p); },
+    aftersaleDetail: function (orderId) { return get('/wx/aftersale/detail', { orderId: orderId }); },
+    aftersaleSubmit: function (b) { return post('/wx/aftersale/submit', b); },
+    aftersaleCancel: function (b) { return post('/wx/aftersale/cancel', b); },
+
+    /* 团购 / 拼团 */
+    grouponList: function (p) { return get('/wx/groupon/list', p); },
+    grouponOngoing: function (p) { return get('/wx/groupon/ongoing', p); },
+    grouponDetail: function (id) { return get('/wx/groupon/detail', { grouponId: id }); },
+    grouponJoin: function (id) { return get('/wx/groupon/join', { grouponId: id }); },
+    grouponMy: function (showType) { return get('/wx/groupon/my', { showType: showType }); },
 
     /* 优惠券 */
     couponList: function (p) { return get('/wx/coupon/list', p); },
@@ -149,4 +178,14 @@
   };
 
   global.API = API;
+
+  /* 本地联调辅助：仅当地址栏带 ?token= 时写入登录态，便于自动化测试与排查。
+     生产使用不受影响（正常访问不会带这个参数）。 */
+  try {
+    var m = /[?&]token=([^&]+)/.exec(location.search || '');
+    if (m) {
+      localStorage.setItem(TOKEN_KEY, decodeURIComponent(m[1]));
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
+  } catch (e) { /* 忽略 */ }
 })(window);

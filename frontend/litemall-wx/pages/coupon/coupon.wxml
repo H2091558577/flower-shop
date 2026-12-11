@@ -16,7 +16,7 @@
       </view>
       <view class="condition">
         <text class="txt">{{item.desc}}</text>
-        <image src="{{item.pic}}" class="icon"></image>
+        <view class="receive-btn {{item.received ? 'received' : ''}}">{{item.received ? '已领取' : '立即领取'}}</view>
       </view>
     </view>
 

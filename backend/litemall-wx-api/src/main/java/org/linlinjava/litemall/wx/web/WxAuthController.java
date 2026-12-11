@@ -20,6 +20,7 @@ import org.linlinjava.litemall.wx.dto.UserInfo;
 import org.linlinjava.litemall.wx.dto.UserToken;
 import org.linlinjava.litemall.wx.dto.WxLoginInfo;
 import org.linlinjava.litemall.wx.service.CaptchaCodeManager;
+import org.linlinjava.litemall.wx.service.ImageCaptchaService;
 import org.linlinjava.litemall.wx.service.UserTokenManager;
 import org.linlinjava.litemall.core.util.IpUtil;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +56,9 @@ public class WxAuthController {
 
     @Autowired
     private CouponAssignService couponAssignService;
+
+    @Autowired
+    private ImageCaptchaService imageCaptchaService;
 
     /**
      * 账号登录
@@ -95,12 +99,91 @@ public class WxAuthController {
 
         // userInfo
         UserInfo userInfo = new UserInfo();
-        userInfo.setNickName(username);
+        userInfo.setUsername(user.getUsername());
+        // 返回真实昵称；早期直接把登录账号塞进 nickName，
+        // 导致两端登录成功后顶栏一直显示账号而不是昵称
+        userInfo.setNickName(StringUtils.isEmpty(user.getNickname()) ? username : user.getNickname());
         userInfo.setAvatarUrl(user.getAvatar());
 
         // token
         String token = UserTokenManager.generateToken(user.getId());
 
+        Map<Object, Object> result = new HashMap<Object, Object>();
+        result.put("token", token);
+        result.put("userInfo", userInfo);
+        return ResponseUtil.ok(result);
+    }
+
+    /**
+     * 账号注册（演示环境用：不校验短信验证码）
+     * <p>
+     * 说明：微信小程序的正式注册走 {@link #register} 接口，需要短信验证码；
+     * 本地演示环境没有开通短信服务（regCaptcha 会返回"验证码服务不支持"），
+     * 网页版就用这个接口注册：只要账号 + 密码，昵称、手机号选填。
+     *
+     * @param body 请求内容，{ username: xxx, password: xxx, nickname: xxx, mobile: xxx }
+     * @return 与登录一致：{ token: xxx, userInfo: xxx }
+     */
+    @PostMapping("registerSimple")
+    public Object registerSimple(@RequestBody String body, HttpServletRequest request) {
+        String username = JacksonUtil.parseString(body, "username");
+        String password = JacksonUtil.parseString(body, "password");
+        String nickname = JacksonUtil.parseString(body, "nickname");
+        String mobile = JacksonUtil.parseString(body, "mobile");
+
+        if (StringUtils.isEmpty(username) || StringUtils.isEmpty(password)) {
+            return ResponseUtil.fail(401, "请填写账号和密码");
+        }
+        username = username.trim();
+        if (username.length() < 3 || username.length() > 20) {
+            return ResponseUtil.fail(401, "账号长度需要 3-20 个字符");
+        }
+        if (!username.matches("^[A-Za-z0-9_]+$")) {
+            return ResponseUtil.fail(401, "账号只能包含字母、数字和下划线");
+        }
+        if (password.length() < 6 || password.length() > 20) {
+            return ResponseUtil.fail(401, "密码长度需要 6-20 位");
+        }
+
+        if (userService.queryByUsername(username).size() > 0) {
+            return ResponseUtil.fail(AUTH_NAME_REGISTERED, "用户名已注册");
+        }
+
+        if (!StringUtils.isEmpty(mobile)) {
+            mobile = mobile.trim();
+            if (!RegexUtil.isMobileSimple(mobile)) {
+                return ResponseUtil.fail(401, "手机号格式不正确，请填写 11 位手机号");
+            }
+            if (userService.queryByMobile(mobile).size() > 0) {
+                return ResponseUtil.fail(AUTH_MOBILE_REGISTERED, "手机号已注册");
+            }
+        } else {
+            mobile = null;
+        }
+
+        LitemallUser user = new LitemallUser();
+        user.setUsername(username);
+        user.setPassword(new BCryptPasswordEncoder().encode(password));
+        user.setMobile(mobile);
+        user.setWeixinOpenid("");
+        user.setAvatar("");
+        user.setNickname(StringUtils.isEmpty(nickname) || nickname.trim().isEmpty() ? username : nickname.trim());
+        user.setGender((byte) 0);
+        user.setUserLevel((byte) 0);
+        user.setStatus((byte) 0);
+        user.setLastLoginTime(LocalDateTime.now());
+        user.setLastLoginIp(IpUtil.getIpAddr(request));
+        userService.add(user);
+
+        // 新用户送注册优惠券
+        couponAssignService.assignForRegister(user.getId());
+
+        UserInfo userInfo = new UserInfo();
+        userInfo.setUsername(user.getUsername());
+        userInfo.setNickName(user.getNickname());
+        userInfo.setAvatarUrl(user.getAvatar());
+
+        String token = UserTokenManager.generateToken(user.getId());
         Map<Object, Object> result = new HashMap<Object, Object>();
         result.put("token", token);
         result.put("userInfo", userInfo);
@@ -204,6 +287,30 @@ public class WxAuthController {
         notifyService.notifySmsTemplate(phoneNumber, NotifyType.CAPTCHA, new String[]{code});
 
         return ResponseUtil.ok();
+    }
+
+    /**
+     * 图片验证码（演示环境用：替代短信验证码）
+     * <p>
+     * GET /wx/auth/captchaImage?key=captcha_xxx
+     * 返回 base64 PNG 图片，前端直接作为 image src 使用。
+     *
+     * @param key 前端生成的唯一 key，用于后续 reset 接口校验
+     * @return { errno: 0, data: { base64: "..." } }
+     */
+    @GetMapping("captchaImage")
+    public Object captchaImage(@RequestParam String key) {
+        if (StringUtils.isEmpty(key)) {
+            return ResponseUtil.badArgument();
+        }
+        if (key.length() > 64) {
+            return ResponseUtil.badArgumentValue();
+        }
+
+        String base64 = imageCaptchaService.generateCaptchaImage(key);
+        Map<Object, Object> data = new HashMap<>();
+        data.put("base64", base64);
+        return ResponseUtil.ok(data);
     }
 
     /**
@@ -312,7 +419,10 @@ public class WxAuthController {
 
         // userInfo
         UserInfo userInfo = new UserInfo();
-        userInfo.setNickName(username);
+        userInfo.setUsername(user.getUsername());
+        // 返回真实昵称；早期直接把登录账号塞进 nickName，
+        // 导致两端登录成功后顶栏一直显示账号而不是昵称
+        userInfo.setNickName(StringUtils.isEmpty(user.getNickname()) ? username : user.getNickname());
         userInfo.setAvatarUrl(user.getAvatar());
 
         // token
@@ -370,12 +480,12 @@ public class WxAuthController {
      *                {
      *                password: xxx,
      *                mobile: xxx
-     *                code: xxx
+     *                code: xxx          （短信验证码，旧版）
+     *                captchaKey: xxx    （图片验证码 key，新版）
+     *                captchaCode: xxx   （图片验证码值，新版）
      *                }
-     *                其中code是手机验证码，目前还不支持手机短信验证码
      * @param request 请求对象
-     * @return 登录结果
-     * 成功则 { errno: 0, errmsg: '成功' }
+     * @return 成功则 { errno: 0, errmsg: '成功' }
      * 失败则 { errno: XXX, errmsg: XXX }
      */
     @PostMapping("reset")
@@ -383,15 +493,32 @@ public class WxAuthController {
         String password = JacksonUtil.parseString(body, "password");
         String mobile = JacksonUtil.parseString(body, "mobile");
         String code = JacksonUtil.parseString(body, "code");
+        String captchaKey = JacksonUtil.parseString(body, "captchaKey");
+        String captchaCode = JacksonUtil.parseString(body, "captchaCode");
 
-        if (mobile == null || code == null || password == null) {
+        if (mobile == null || password == null) {
             return ResponseUtil.badArgument();
         }
 
-        //判断验证码是否正确
-        String cacheCode = CaptchaCodeManager.getCachedCaptcha(mobile);
-        if (cacheCode == null || cacheCode.isEmpty() || !cacheCode.equals(code))
-            return ResponseUtil.fail(AUTH_CAPTCHA_UNMATCH, "验证码错误");
+        // 优先使用图片验证码；如果前端传了 captchaKey + captchaCode 就走图片校验
+        boolean captchaValidated = false;
+        if (!StringUtils.isEmpty(captchaKey) && !StringUtils.isEmpty(captchaCode)) {
+            if (!imageCaptchaService.validateCaptcha(captchaKey, captchaCode)) {
+                return ResponseUtil.fail(AUTH_CAPTCHA_UNMATCH, "图片验证码错误");
+            }
+            captchaValidated = true;
+        } else if (!StringUtils.isEmpty(code)) {
+            // 兼容旧版：短信验证码
+            String cacheCode = CaptchaCodeManager.getCachedCaptcha(mobile);
+            if (cacheCode == null || cacheCode.isEmpty() || !cacheCode.equals(code)) {
+                return ResponseUtil.fail(AUTH_CAPTCHA_UNMATCH, "验证码错误");
+            }
+            captchaValidated = true;
+        }
+
+        if (!captchaValidated) {
+            return ResponseUtil.badArgument();
+        }
 
         List<LitemallUser> userList = userService.queryByMobile(mobile);
         LitemallUser user = null;
@@ -457,6 +584,55 @@ public class WxAuthController {
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
         if (!encoder.matches(password, user.getPassword())) {
             return ResponseUtil.fail(AUTH_INVALID_ACCOUNT, "账号密码不对");
+        }
+
+        user.setMobile(mobile);
+        if (userService.updateById(user) == 0) {
+            return ResponseUtil.updatedDataFailed();
+        }
+
+        return ResponseUtil.ok();
+    }
+
+    /**
+     * 更换手机号（演示环境免短信验证码）
+     * <p>
+     * 原本小程序用 open-type="getPhoneNumber" 绑定手机号，
+     * 需要企业认证的小程序 + 真实 appid 才能弹授权框，演示环境入口点不进去。
+     * 这里改为校验「登录密码」后直接换绑，页面在 pages/ucenter/phone/phone。
+     *
+     * @param body { password: xxx, mobile: xxx }
+     * @return 成功则 { errno: 0 }
+     */
+    @PostMapping("updateMobile")
+    public Object updateMobile(@LoginUser Integer userId, @RequestBody String body) {
+        if (userId == null) {
+            return ResponseUtil.unlogin();
+        }
+        String password = JacksonUtil.parseString(body, "password");
+        String mobile = JacksonUtil.parseString(body, "mobile");
+        if (mobile == null || password == null) {
+            return ResponseUtil.fail(401, "请填写手机号和登录密码");
+        }
+        mobile = mobile.trim();
+        if (!RegexUtil.isMobileSimple(mobile)) {
+            return ResponseUtil.fail(401, "手机号格式不正确，请填写 11 位手机号");
+        }
+
+        LitemallUser user = userService.findById(userId);
+        if (user == null) {
+            return ResponseUtil.unlogin();
+        }
+        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+        if (!encoder.matches(password, user.getPassword())) {
+            return ResponseUtil.fail(AUTH_INVALID_ACCOUNT, "登录密码不正确");
+        }
+
+        List<LitemallUser> userList = userService.queryByMobile(mobile);
+        for (LitemallUser other : userList) {
+            if (!other.getId().equals(userId)) {
+                return ResponseUtil.fail(AUTH_MOBILE_REGISTERED, "手机号已注册");
+            }
         }
 
         user.setMobile(mobile);
@@ -549,6 +725,7 @@ public class WxAuthController {
 
         LitemallUser user = userService.findById(userId);
         Map<Object, Object> data = new HashMap<Object, Object>();
+        data.put("username", user.getUsername());
         data.put("nickName", user.getNickname());
         data.put("avatar", user.getAvatar());
         data.put("gender", user.getGender());

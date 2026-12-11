@@ -34,13 +34,27 @@ Page({
       });
 
       let that = this;
+      util.request(api.AuthInfo).then(function(res) {
+        if (res.errno === 0 && res.data) {
+          let info = wx.getStorageSync('userInfo') || {};
+          info.nickName = res.data.nickName || info.nickName;
+          info.mobile = res.data.mobile || '';
+          info.avatarUrl = res.data.avatar || info.avatarUrl;
+          info.username = res.data.username || info.username;
+          wx.setStorageSync('userInfo', info);
+          that.setData({
+            userInfo: info
+          });
+        }
+      }).catch(function() {});
+
       util.request(api.UserIndex).then(function(res) {
         if (res.errno === 0) {
           that.setData({
             order: res.data.order
           });
         }
-      });
+      }).catch(function() {});
     }
 
   },
@@ -53,6 +67,28 @@ Page({
   },
   goLogin() {
     if (!this.data.hasLogin) {
+      wx.navigateTo({
+        url: "/pages/auth/login/login"
+      });
+    }
+  },
+  goProfile() {
+    if (this.data.hasLogin) {
+      wx.navigateTo({
+        url: "/pages/ucenter/profile/profile"
+      });
+    } else {
+      wx.navigateTo({
+        url: "/pages/auth/login/login"
+      });
+    }
+  },
+  goChangePhone() {
+    if (this.data.hasLogin) {
+      wx.navigateTo({
+        url: "/pages/ucenter/phone/phone"
+      });
+    } else {
       wx.navigateTo({
         url: "/pages/auth/login/login"
       });
